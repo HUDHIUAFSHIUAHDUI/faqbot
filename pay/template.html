@@ -243,9 +243,13 @@ var RATES = /*RATES*/;
     return pr.then(function(v){ pending--; if (saveError) { saveError = ''; banner(''); } savedStatus(); return v; },
       function(e){ pending--; saveError = 'Your last change was NOT saved (' + (e && e.code || 'error') + '). Do it again.'; banner(saveError); renderAll(); throw e; });
   }
+  // the history record can never block or undo a save
   function logChange(col, id, what, before, after){
-    if (!dbRef) return;
-    dbRef.collection('history').add({ at: Date.now(), col: col, docId: id, what: what, before: before || null, after: after || null }).catch(function(){});
+    try {
+      if (!dbRef) return;
+      var pr = dbRef.collection('history').add({ at: Date.now(), col: col, docId: id, what: what, before: before || null, after: after || null });
+      if (pr && pr.catch) pr.catch(function(){});
+    } catch (e) {}
   }
   window.addEventListener('beforeunload', function(ev){ if (pending > 0) { ev.preventDefault(); ev.returnValue = ''; } });
   function connect(){
@@ -291,8 +295,10 @@ var RATES = /*RATES*/;
   function dailyBackup(){
     if (backupDone || !dbRef || !(ready.c && ready.p)) return;
     backupDone = true;
-    var today = todayYmd(), col = dbRef.collection('backups');
-    col.get().then(function(snap){
+    var today = todayYmd(), col, first;
+    // the daily copy runs quietly: if it fails it tries again next load and never interrupts the page
+    try { col = dbRef.collection('backups'); first = col.get(); } catch (e) { backupDone = false; return; }
+    first.then(function(snap){
       var have = snap.docs.map(function(d){ return { id: d.id, date: (d.data() || {}).date }; });
       var cutoff = addDays(today, -30);
       have.forEach(function(d){ if (d.date && d.date < cutoff) col.doc(d.id).delete().catch(function(){}); });
@@ -313,7 +319,8 @@ var RATES = /*RATES*/;
       return chain;
     }).then(function(){
       // keep the change history for 120 days (daily copies cover the rest)
-      return dbRef.collection('history').where('at', '<', Date.now() - 120 * 864e5).limit(200).get().then(function(s){
+      var hq; try { hq = dbRef.collection('history').where('at', '<', Date.now() - 120 * 864e5).limit(200).get(); } catch (e) { return; }
+      return hq.then(function(s){
         s.docs.forEach(function(d){ dbRef.collection('history').doc(d.id).delete().catch(function(){}); });
       });
     }).catch(function(){ backupDone = false; });
@@ -721,6 +728,8 @@ var RATES = /*RATES*/;
       ? setClient(existing, Object.assign({}, clients.filter(function(c){ return c.id === existing; })[0] || {}, client)).then(function(){ return existing; })
       : addDoc('clients', Object.assign({ createdAt: Date.now() }, client)).then(function(ref){ return ref.id; });
     clientP.then(function(clientId){
+      // if a policy save fails below, trying again reuses this client instead of making a second one
+      renderExistingOptions(); $('a-existing').value = clientId;
       var chain = Promise.resolve();
       lines.forEach(function(res){
         var doc = { clientId: clientId, carrier: res.r.c, grouping: res.r.g, product: res.r.n, states: res.r.s, payYears: res.r.p,
