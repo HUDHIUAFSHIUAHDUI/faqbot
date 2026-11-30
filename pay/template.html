@@ -26,6 +26,14 @@
 .pol-facts b{color:var(--ink);font-weight:500}
 .edit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .hint{font-size:12.5px;color:var(--muted);margin:0}
+.combo{position:relative;display:grid;gap:4px}
+.combo-list{position:absolute;left:0;right:0;top:100%;z-index:20;margin-top:4px;max-height:300px;overflow-y:auto;background:#121110;border:1px solid var(--accent);border-radius:8px;box-shadow:0 12px 28px rgba(0,0,0,.6)}
+.combo-item{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);padding:8px 10px;font:14px var(--body);cursor:pointer}
+.combo-item:last-child{border-bottom:0}
+.combo-item small{display:block;color:var(--muted);font-size:12px;margin-top:1px}
+.combo-item[aria-selected="true"],.combo-item:hover{background:var(--accent-soft)}
+.combo-empty{padding:8px 10px;color:var(--muted);font-size:13px}
+.picked{font-size:12.5px;color:var(--accent)}
 header > div{min-width:0;flex:1 1 220px}
 .wrap > *{min-width:0}
 .tabs{flex-wrap:wrap;row-gap:0}
@@ -160,7 +168,11 @@ header h1{overflow-wrap:anywhere}
 
       <h3 class="sub" style="font:700 15px var(--display);color:var(--accent);margin:4px 0 0">Client</h3>
       <div class="row">
-        <label class="f-client">Existing client<select id="a-existing"><option value="">New client</option></select></label>
+        <div class="f-client combo"><label for="a-existing-q">Existing client (type a name, or leave blank for a new client)</label>
+          <input type="search" id="a-existing-q" autocomplete="off" placeholder="Type a client's name…" role="combobox" aria-expanded="false" aria-controls="a-existing-list">
+          <div class="combo-list" id="a-existing-list" role="listbox" hidden></div>
+          <input type="hidden" id="a-existing" value="">
+        </div>
       </div>
       <div class="row">
         <label class="f-client">Name<input type="text" id="a-name" maxlength="80"></label>
@@ -600,15 +612,63 @@ var RATES = /*RATES*/;
   }
   $('c-search').oninput = renderClients;
 
+  // ---- Type-to-search pickers ----
+  // A text box that shows matching choices as you type; tap one (or use the arrow keys and Enter) to pick it.
+  function combo(input, list, search, onPick){
+    var items = [], active = -1;
+    function close(){ list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; }
+    function show(){
+      items = search(input.value.trim());
+      list.textContent = '';
+      if (!items.length) { list.appendChild(el('div', 'combo-empty', 'No match. Try fewer or different words.')); }
+      items.forEach(function(it, i){
+        var b = el('button', 'combo-item'); b.type = 'button'; b.setAttribute('role', 'option');
+        b.appendChild(document.createTextNode(it.label)); if (it.sub) b.appendChild(el('small', null, it.sub));
+        b.addEventListener('mousedown', function(ev){ ev.preventDefault(); });
+        b.onclick = function(){ choose(i); };
+        list.appendChild(b);
+      });
+      list.hidden = false; input.setAttribute('aria-expanded', 'true'); active = -1;
+    }
+    function mark(){ Array.from(list.querySelectorAll('.combo-item')).forEach(function(b, i){ b.setAttribute('aria-selected', i === active ? 'true' : 'false'); if (i === active) b.scrollIntoView({ block: 'nearest' }); }); }
+    function choose(i){ var it = items[i]; if (!it) return; close(); onPick(it); }
+    input.addEventListener('input', show);
+    input.addEventListener('focus', show);
+    input.addEventListener('blur', function(){ setTimeout(close, 150); });
+    input.addEventListener('keydown', function(ev){
+      if (list.hidden && (ev.key === 'ArrowDown' || ev.key === 'Enter')) { show(); if (ev.key === 'Enter') ev.preventDefault(); return; }
+      if (ev.key === 'ArrowDown') { active = Math.min(active + 1, items.length - 1); mark(); ev.preventDefault(); }
+      else if (ev.key === 'ArrowUp') { active = Math.max(active - 1, 0); mark(); ev.preventDefault(); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); choose(active >= 0 ? active : 0); }
+      else if (ev.key === 'Escape') close();
+    });
+  }
+  // Searching products: every word typed must appear in the carrier, product group, product or states.
+  // Common shorthand is understood (uhc, hpg, acc pro, cg, mhl, america).
+  var ALIASES = { 'uhc': 'uhone/goldenrule', 'united': 'uhone/goldenrule', 'goldenrule': 'uhone/goldenrule', 'golden': 'uhone/goldenrule', 'uhone': 'uhone/goldenrule',
+    'hpg': 'healthprotectorguard', 'cg': 'criticalguard', 'mhl': 'manhattan', 'moo': 'mutual of omaha', 'omaha': 'mutual of omaha', 'america': 'americo',
+    'acc': 'accident', 'ci': 'critical illness', 'dvh': 'dental', 'fe': 'final expense', 'wl': 'whole life' };
+  var HAY = RATES.map(function(r){ return [r.c, r.g, r.n, r.s || 'USA'].join(' ').toLowerCase(); });
+  function searchProducts(q){
+    var words = q.toLowerCase().replace(/[,]/g, ' ').split(/\s+/).filter(Boolean);
+    var out = [];
+    for (var i = 0; i < RATES.length && out.length < 60; i++) {
+      var hay = HAY[i];
+      var ok = words.every(function(w){ return hay.indexOf(w) >= 0 || (ALIASES[w] && hay.indexOf(ALIASES[w]) >= 0); });
+      if (ok) { var r = RATES[i]; out.push({ value: i, label: r.c + ' · ' + r.n, sub: [r.s || 'USA', r.g, rateShown(r) + (r.a ? ', ' + r.a + '-mo advance' : '')].join(' · ') }); }
+    }
+    return out;
+  }
+
   // ---- Add policy form ----
   var lineSeq = 0;
   function addLine(){
     var n = ++lineSeq, box = el('div', 'line');
     box.innerHTML =
-      '<div class="line-grid">' +
-        '<label>Carrier<select id="c'+n+'"><option value="">Choose carrier</option></select></label>' +
-        '<label>Product<select id="p'+n+'" disabled><option value="">Choose product</option></select></label>' +
-      '</div>' +
+      '<div class="combo"><label for="q'+n+'">Product (type the carrier, product or state)</label>' +
+        '<input type="search" id="q'+n+'" autocomplete="off" placeholder="e.g. uhc dental, term 125, hpg, aflac cancer…" role="combobox" aria-expanded="false" aria-controls="ql'+n+'">' +
+        '<div class="combo-list" id="ql'+n+'" role="listbox" hidden></div>' +
+        '<span class="picked" id="pk'+n+'"></span></div>' +
       '<div class="line-nums">' +
         '<label><span id="plbl'+n+'">Monthly premium ($)</span><input id="m'+n+'" type="number" inputmode="decimal" min="0" step="any" placeholder="0.00"></label>' +
         '<label><span id="rlbl'+n+'">Rate</span><input id="r'+n+'" type="number" inputmode="decimal" min="0" step="any"></label>' +
@@ -620,15 +680,13 @@ var RATES = /*RATES*/;
       '<div class="line-out"><span id="fx'+n+'">Pick a product to see its rate.</span><span>AV <span class="num" id="lav'+n+'">$0.00</span> · advance <strong class="num" id="lc'+n+'">$0.00</strong></span></div>' +
       '<div><button type="button" class="btn link danger" id="x'+n+'">Remove policy</button></div>';
     $('lines').appendChild(box);
-    var cs = $('c'+n), ps = $('p'+n);
-    carriers.forEach(function(c){ var o = el('option', null, c); o.value = c; cs.appendChild(o); });
-    cs.onchange = function(){
-      ps.textContent = ''; var o0 = el('option', null, 'Choose product'); o0.value = ''; ps.appendChild(o0);
-      RATES.filter(function(r){ return r.c === cs.value; }).forEach(function(r){ var o = el('option', null, rateLabel(r)); o.value = r.id; ps.appendChild(o); });
-      ps.disabled = !cs.value; ps.value = ''; pick();
-    };
+    var pickedId = null;
+    combo($('q'+n), $('ql'+n), searchProducts, function(item){ pickedId = item.value; $('q'+n).value = RATES[item.value].c + ' · ' + RATES[item.value].n; pick(); });
+    // typing a new search clears the product until one is picked again
+    $('q'+n).addEventListener('input', function(){ if (pickedId != null) { pickedId = null; pick(); } });
     function pick(){
-      var r = RATES[ps.value];
+      var r = pickedId == null ? null : RATES[pickedId];
+      $('pk'+n).textContent = r ? 'Picked: ' + rateLabel(r) : '';
       box.rate = r || null;
       box.segs = r ? parseRenewals(r.p, r.r2, r.r3, r.r) : null;
       $('rs'+n).textContent = r ? 'Residual: ' + renewalText(box.segs.segments) : '';
@@ -649,7 +707,6 @@ var RATES = /*RATES*/;
       } else { $('note'+n).hidden = true; $('memwrap'+n).hidden = true; }
       update();
     }
-    ps.onchange = pick;
     ['m','r','a','mem'].forEach(function(k){ $(k+n).oninput = update; });
     $('x'+n).onclick = function(){ box.remove(); if (!$('lines').children.length) addLine(); update(); };
     box.read = function(){
@@ -664,7 +721,7 @@ var RATES = /*RATES*/;
       $('fx'+n).textContent = res ? res.out.formula : 'Pick a product to see its rate.';
       $('lav'+n).textContent = fmt(res ? res.out.av : 0); $('lc'+n).textContent = fmt(res ? res.out.commission : 0);
     };
-    box.pickRate = function(idx){ cs.value = RATES[idx].c; cs.onchange(); ps.value = String(idx); pick(); };
+    box.pickRate = function(idx){ pickedId = idx; $('q'+n).value = RATES[idx].c + ' · ' + RATES[idx].n; pick(); };
     box.setVals = function(prem, pol, mem){
       var m = $('m'+n), po = $('pol'+n);
       if (prem != null && isFinite(prem)) { m.value = String(prem); flash(m); }
@@ -685,16 +742,26 @@ var RATES = /*RATES*/;
     $('a-name').value = c ? c.name || '' : ''; $('a-dob').value = c ? c.dob || '' : ''; $('a-phone').value = c ? c.phone || '' : '';
     $('a-email').value = c ? c.email || '' : ''; $('a-address').value = c ? c.address || '' : ''; $('a-state').value = c ? c.state || '' : ''; $('a-notes').value = c ? c.notes || '' : '';
   }
-  function renderExistingOptions(){
-    var sel = $('a-existing'), keep = sel.value;
-    sel.textContent = ''; var o0 = el('option', null, 'New client'); o0.value = ''; sel.appendChild(o0);
-    clients.slice().sort(function(a,b){ return (a.name || '').localeCompare(b.name || ''); }).forEach(function(c){ var o = el('option', null, c.name + (c.dob ? ' (' + niceDate(c.dob) + ')' : '')); o.value = c.id; sel.appendChild(o); });
-    sel.value = clients.some(function(c){ return c.id === keep; }) ? keep : '';
+  // the picked existing client lives in the hidden #a-existing; the search box shows its name
+  function setExisting(id){
+    var c = clients.filter(function(x){ return x.id === id; })[0];
+    $('a-existing').value = c ? c.id : '';
+    $('a-existing-q').value = c ? c.name + (c.dob ? ' (' + niceDate(c.dob) + ')' : '') : '';
   }
-  $('a-existing').onchange = function(){ var c = clients.filter(function(x){ return x.id === $('a-existing').value; })[0]; fillClientFields(c || null); };
-  function startAddFor(c){ resetAdd(); renderExistingOptions(); $('a-existing').value = c.id; fillClientFields(c); showTab('add'); $('add-form').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function renderExistingOptions(){ if ($('a-existing').value && !clients.some(function(c){ return c.id === $('a-existing').value; })) setExisting(''); }
+  combo($('a-existing-q'), $('a-existing-list'), function(q){
+    var words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    var out = [{ value: '', label: 'New client', sub: 'Fill in the details below' }];
+    clients.slice().sort(function(a,b){ return (a.name || '').localeCompare(b.name || ''); }).forEach(function(c){
+      var hay = [c.name, c.phone, c.email].join(' ').toLowerCase();
+      if (words.every(function(w){ return hay.indexOf(w) >= 0; })) out.push({ value: c.id, label: c.name || '(no name)', sub: [c.dob ? 'DOB ' + niceDate(c.dob) : '', c.phone, c.email].filter(Boolean).join(' · ') });
+    });
+    return out.slice(0, 60);
+  }, function(item){ setExisting(item.value); fillClientFields(clients.filter(function(x){ return x.id === item.value; })[0] || null); });
+  $('a-existing-q').addEventListener('input', function(){ if ($('a-existing').value) { $('a-existing').value = ''; } });
+  function startAddFor(c){ resetAdd(); setExisting(c.id); fillClientFields(c); showTab('add'); $('add-form').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   function resetAdd(){
-    $('lines').textContent = ''; fillClientFields(null); $('a-existing').value = '';
+    $('lines').textContent = ''; fillClientFields(null); setExisting('');
     $('a-sale').value = todayYmd(); $('a-eff').value = ''; $('a-renew').value = ''; $('a-status').value = 'submitted';
     voiceNotes = []; voicePhoto = null; $('voice-out').hidden = true; $('voice-msg').textContent = ''; $('voice-text').value = '';
     addLine();
@@ -729,7 +796,7 @@ var RATES = /*RATES*/;
       : addDoc('clients', Object.assign({ createdAt: Date.now() }, client)).then(function(ref){ return ref.id; });
     clientP.then(function(clientId){
       // if a policy save fails below, trying again reuses this client instead of making a second one
-      renderExistingOptions(); $('a-existing').value = clientId;
+      $('a-existing').value = clientId;
       var chain = Promise.resolve();
       lines.forEach(function(res){
         var doc = { clientId: clientId, carrier: res.r.c, grouping: res.r.g, product: res.r.n, states: res.r.s, payYears: res.r.p,
@@ -807,7 +874,7 @@ var RATES = /*RATES*/;
     // match an existing client by name (and date of birth when both have one)
     var nm = $('a-name').value.trim().toLowerCase(), dob = $('a-dob').value;
     var match = clients.filter(function(c){ return (c.name || '').trim().toLowerCase() === nm && (!dob || !c.dob || c.dob === dob); })[0];
-    if (match && !$('a-existing').value) { $('a-existing').value = match.id; problems.push('Matched the existing client ' + match.name + '; these policies will be added to them.'); }
+    if (match && !$('a-existing').value) { setExisting(match.id); problems.push('Matched the existing client ' + match.name + '; these policies will be added to them.'); }
     $('lines').textContent = '';
     var filled = [];
     d.products.forEach(function(p){
