@@ -195,7 +195,7 @@ header h1{overflow-wrap:anywhere}
       <h2>Waiting to be issued</h2>
       <p class="hint">Nothing is expected from these until you mark them Issued.</p>
       <div class="tablewrap"><table>
-        <thead><tr><th>Client · policy</th><th class="r">Advance once issued</th><th>Effective</th><th>Issued on</th></tr></thead>
+        <thead><tr><th>Client · policy</th><th class="r">Advance once issued</th><th>Effective</th><th>Issue date (asked when you tap Issued)</th></tr></thead>
         <tbody id="pending-body"></tbody>
       </table></div>
       <p class="empty" id="pending-empty">No policies waiting to be issued.</p>
@@ -302,6 +302,7 @@ header h1{overflow-wrap:anywhere}
         <label class="f-date">Effective date<input type="date" id="a-eff"></label>
         <label class="f-date">Renewal date<input type="date" id="a-renew"></label>
         <label class="f-date">Status<select id="a-status"><option value="submitted">Submitted</option><option value="issued">Already issued</option></select></label>
+        <label class="f-date" id="a-issued-wrap" hidden>Issue date<input type="date" id="a-issued"></label>
       </div>
       <p class="hint">Effective date is the first premium (blank = sale date). Renewal date is when year 2 starts (blank = 12 months after the effective date).</p>
       <div id="lines" style="display:grid;gap:10px"></div>
@@ -694,6 +695,19 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   // ---- Expected pay tab ----
   function nextCheckDay(){ var d = new Date(); d.setDate(d.getDate() + ((2 - d.getDay() + 7) % 7)); return ymd(d); }
   function dateInput(val){ var i = el('input'); i.type = 'date'; i.value = val || todayYmd(); return i; }
+  // Marking a policy Issued always asks for the issue date (it decides which month its AV counts in).
+  // The box starts empty; the button will not mark it until a date is entered.
+  function issueControl(p, box){
+    var lbl = el('label', 'hint', 'Issue date'), di = el('input'); di.type = 'date'; di.value = ''; di.setAttribute('aria-label', 'Issue date'); di.max = todayYmd();
+    lbl.appendChild(di);
+    var b = el('button', 'btn small primary', 'Issued'); b.type = 'button';
+    var warn = el('span', 'msg err', '');
+    b.onclick = function(){
+      if (!di.value) { warn.textContent = 'What date was it issued? Enter the issue date first.'; di.focus(); flash(di); return; }
+      b.disabled = true; setPolicy(p.id, { status: 'issued', issuedDate: di.value }).catch(failMsg);
+    };
+    box.appendChild(lbl); box.appendChild(b); box.appendChild(warn);
+  }
   function renderExpected(){
     var today = todayYmd(), horizon = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 25, 0));
     var checks = {}, toget = 0, togetN = 0, pend = 0, pendN = 0;
@@ -706,10 +720,8 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
         tr.appendChild(el('td', null, polTitle(p)));
         tr.appendChild(el('td', 'r num', fmt(res.commission)));
         tr.appendChild(el('td', null, niceDate(effOf(p))));
-        var td = el('td'), box = el('div', 'acts'), di = dateInput(today), b = el('button', 'btn small primary', 'Issued');
-        b.type = 'button';
-        b.onclick = function(){ b.disabled = true; setPolicy(p.id, { status: 'issued', issuedDate: di.value || today }).catch(failMsg); };
-        box.appendChild(di); box.appendChild(b); td.appendChild(box); tr.appendChild(td);
+        var td = el('td'), box = el('div', 'acts');
+        issueControl(p, box); td.appendChild(box); tr.appendChild(td);
         pb.appendChild(tr);
         return;
       }
@@ -831,8 +843,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     var acts = el('div', 'acts');
     var btn = function(text, cls, fn){ var b = el('button', 'btn small ' + (cls || ''), text); b.type = 'button'; b.onclick = fn; acts.appendChild(b); return b; };
     if (p.status === 'submitted') {
-      var di = dateInput(todayYmd()); acts.appendChild(di);
-      btn('Issued', 'primary', function(){ setPolicy(p.id, { status: 'issued', issuedDate: di.value || todayYmd() }).catch(failMsg); });
+      issueControl(p, acts);
     }
     if (p.status === 'issued' && !p.advancePaidDate) {
       var d2 = dateInput(todayYmd()), amt = el('input', 'amt'); amt.type = 'number'; amt.step = 'any'; amt.min = '0'; amt.value = cents(res.commission).toFixed(2); amt.setAttribute('aria-label', 'Amount paid');
@@ -866,14 +877,16 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     var mos = field('Advance months', 'number', p.months, '1');
     var pol = field('Policy #', 'text', p.policyNumber || '');
     var sale = field('Sale date', 'date', p.saleDate);
+    var iss = p.status !== 'submitted' ? field('Issue date', 'date', p.issuedDate || '') : null;
     var eff = field('Effective date', 'date', p.effDate || '');
     var ren = field('Renewal date', 'date', p.renewalDate || '');
     var save = el('button', 'btn small primary', 'Save changes'); save.type = 'button';
     save.onclick = function(){
       var r = parseFloat(rate.value), pr = parseFloat(prem.value), m = parseFloat(mos.value);
       if (!(pr >= 0) || !(r >= 0) || !(m >= 0) || !sale.value) { banner('Check the premium, rate, advance months and sale date.'); return; }
+      if (iss && !iss.value) { banner('Enter the issue date.'); iss.focus(); return; }
       openEditor = null;
-      setPolicy(p.id, { premium: pr, rate: p.rateType === '$' ? r : r / 100, months: Math.min(12, m), policyNumber: pol.value.trim(), saleDate: sale.value, effDate: eff.value, renewalDate: ren.value }).catch(failMsg);
+      setPolicy(p.id, Object.assign({ premium: pr, rate: p.rateType === '$' ? r : r / 100, months: Math.min(12, m), policyNumber: pol.value.trim(), saleDate: sale.value, effDate: eff.value, renewalDate: ren.value }, iss ? { issuedDate: iss.value } : {})).catch(failMsg);
     };
     var l = el('label', null, ' '); l.appendChild(save); wrap.appendChild(l);
     return wrap;
@@ -1054,6 +1067,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     $('t-adv').textContent = fmt(cents(tc)); $('t-av').textContent = fmt(cents(ta));
   }
   $('add-line').onclick = function(){ addLine(); };
+  $('a-status').onchange = function(){ var on = $('a-status').value === 'issued'; $('a-issued-wrap').hidden = !on; if (on) $('a-issued').focus(); };
   function fillClientFields(c){
     $('a-name').value = c ? c.name || '' : ''; $('a-dob').value = c ? c.dob || '' : ''; $('a-phone').value = c ? c.phone || '' : '';
     $('a-email').value = c ? c.email || '' : ''; $('a-address').value = c ? c.address || '' : ''; $('a-state').value = c ? c.state || '' : ''; $('a-notes').value = c ? c.notes || '' : '';
@@ -1078,7 +1092,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   function startAddFor(c){ resetAdd(); setExisting(c.id); fillClientFields(c); showTab('add'); $('add-form').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   function resetAdd(){
     $('lines').textContent = ''; fillClientFields(null); setExisting('');
-    $('a-sale').value = todayYmd(); $('a-eff').value = ''; $('a-renew').value = ''; $('a-status').value = 'submitted';
+    $('a-sale').value = todayYmd(); $('a-eff').value = ''; $('a-renew').value = ''; $('a-status').value = 'submitted'; $('a-issued').value = ''; $('a-issued-wrap').hidden = true;
     voiceNotes = []; voicePhoto = null; $('voice-out').hidden = true; $('voice-msg').textContent = ''; $('voice-text').value = '';
     addLine();
   }
@@ -1105,7 +1119,8 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     if (problem) { msg.className = 'msg err'; msg.textContent = problem; return; }
     var client = { name: name, dob: $('a-dob').value || '', phone: $('a-phone').value.trim(), email: $('a-email').value.trim(),
       address: $('a-address').value.trim(), state: $('a-state').value.trim(), notes: $('a-notes').value.trim() };
-    var existing = $('a-existing').value, status = $('a-status').value;
+    var existing = $('a-existing').value, status = $('a-status').value, issued = $('a-issued').value;
+    if (status === 'issued' && !issued) { msg.className = 'msg err'; msg.textContent = 'What date was it issued? Enter the issue date.'; $('a-issued').focus(); return; }
     saving = true; $('save').disabled = true; msg.textContent = 'Saving…';
     var clientP = existing
       ? setClient(existing, Object.assign({}, clients.filter(function(c){ return c.id === existing; })[0] || {}, client)).then(function(){ return existing; })
@@ -1119,7 +1134,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
           sheetRate: res.r.r, sheet: res.r.src, sheetRef: res.r.ref, rateType: res.line.rateType, rate: res.line.rate, months: res.line.months,
           members: res.line.members, premium: res.line.premium, policyNumber: res.policy, renewals: res.segs.segments,
           saleDate: sale, effDate: $('a-eff').value || '', renewalDate: $('a-renew').value || '',
-          status: status, issuedDate: status === 'issued' ? todayYmd() : '', advancePaidDate: '', advancePaidAmount: null, cancelDate: '', createdAt: Date.now() };
+          status: status, issuedDate: status === 'issued' ? issued : '', advancePaidDate: '', advancePaidAmount: null, cancelDate: '', createdAt: Date.now() };
         chain = chain.then(function(){ return addDoc('policies', doc); });
       });
       return chain;
