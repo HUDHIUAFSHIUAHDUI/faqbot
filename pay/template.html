@@ -96,14 +96,14 @@ header h1{overflow-wrap:anywhere}
 
     <section class="panel">
       <h2>Advances to collect</h2>
-      <p class="hint">Issued policies whose advance you haven't marked paid. When the money comes in, enter the amount and tap Got paid.</p>
+      <p class="hint">Issued policies whose advance isn't recorded as paid (for example ones marked issued before issuing also recorded the payment). Enter the date and amount and tap Got paid.</p>
       <div class="todo" id="toget-body"></div>
       <p class="empty" id="toget-empty">No advances waiting. Mark a policy Issued to start expecting its advance.</p>
     </section>
 
     <section class="panel">
       <h2>Waiting to be issued</h2>
-      <p class="hint">Nothing is expected from these until you mark them Issued. When one issues, enter its issue date and tap Mark issued.</p>
+      <p class="hint">When one issues, enter the date and tap Mark issued &amp; paid. That records it as issued and your advance as paid that same day.</p>
       <div class="todo" id="pending-body"></div>
       <p class="empty" id="pending-empty">No policies waiting to be issued.</p>
     </section>
@@ -208,8 +208,6 @@ header h1{overflow-wrap:anywhere}
         <label class="f-date">Sale date<input type="date" id="a-sale" required></label>
         <label class="f-date">Effective date<input type="date" id="a-eff"></label>
         <label class="f-date">Renewal date<input type="date" id="a-renew"></label>
-        <label class="f-date">Status<select id="a-status"><option value="submitted">Submitted</option><option value="issued">Already issued</option></select></label>
-        <label class="f-date" id="a-issued-wrap" hidden>Issue date<input type="date" id="a-issued"></label>
       </div>
       <p class="hint">Effective date is the first premium (blank = sale date). Renewal date is when year 2 starts (blank = 12 months after the effective date).</p>
       <div id="lines" style="display:grid;gap:10px"></div>
@@ -406,16 +404,24 @@ var RATES = /*RATES*/;
     card.appendChild(f);
     return card;
   }
+  // You are paid the advance the day a policy issues, so marking it Issued also records the advance
+  // as paid: one date (asked every time) and the amount (pre-filled with the expected advance).
   function issueControl(p, box){
-    var lbl = el('label', null, 'Issue date'), di = el('input'); di.type = 'date'; di.value = ''; di.setAttribute('aria-label', 'Issue date'); di.max = todayYmd();
+    var lbl = el('label', null, 'Issued & paid on'), di = el('input'); di.type = 'date'; di.value = ''; di.setAttribute('aria-label', 'Issue date'); di.max = todayYmd();
     lbl.appendChild(di);
-    var b = el('button', 'btn small primary', 'Mark issued'); b.type = 'button';
+    var adv = polCalc(p).commission, la = el('label', null, 'Advance paid'), amt = el('input', 'amt');
+    amt.type = 'number'; amt.step = 'any'; amt.min = '0'; amt.value = cents(adv).toFixed(2); amt.setAttribute('aria-label', 'Advance paid');
+    la.appendChild(amt);
+    var b = el('button', 'btn small primary', 'Mark issued & paid'); b.type = 'button';
     var warn = el('span', 'msg err', '');
     b.onclick = function(){
       if (!di.value) { warn.textContent = 'What date was it issued? Enter the issue date first.'; di.focus(); flash(di); return; }
-      b.disabled = true; setPolicy(p.id, { status: 'issued', issuedDate: di.value }).catch(failMsg);
+      var v = parseFloat(amt.value);
+      if (!(v >= 0)) { warn.textContent = 'Enter the advance you were paid.'; amt.focus(); return; }
+      b.disabled = true;
+      setPolicy(p.id, { status: 'issued', issuedDate: di.value, advancePaidDate: di.value, advancePaidAmount: cents(v) }).catch(failMsg);
     };
-    box.appendChild(lbl); box.appendChild(b); box.appendChild(warn);
+    box.appendChild(lbl); box.appendChild(la); box.appendChild(b); box.appendChild(warn);
   }
   function renderExpected(){
     var today = todayYmd(), horizon = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 25, 0));
@@ -706,6 +712,10 @@ var RATES = /*RATES*/;
         '<label id="memwrap'+n+'" hidden>Members on plan<input id="mem'+n+'" type="number" inputmode="numeric" min="1" step="1" value="1"></label>' +
       '</div>' +
       '<div class="line-extra"><label>Policy number<input id="pol'+n+'" type="text" maxlength="40"></label><span class="resid" id="rs'+n+'"></span></div>' +
+      '<div class="line-nums">' +
+        '<label>This policy\'s status<select id="st'+n+'"><option value="submitted">Submitted</option><option value="issued">Already issued &amp; paid</option></select></label>' +
+        '<label id="isw'+n+'" hidden>Issued &amp; paid on<input id="is'+n+'" type="date"></label>' +
+      '</div>' +
       '<div class="note" id="note'+n+'" hidden></div>' +
       '<div class="line-out"><span id="fx'+n+'">Pick a product to see its rate.</span><span>AV <span class="num" id="lav'+n+'">$0.00</span> · advance <strong class="num" id="lc'+n+'">$0.00</strong></span></div>' +
       '<div><button type="button" class="btn link danger" id="x'+n+'">Remove policy</button></div>';
@@ -738,6 +748,8 @@ var RATES = /*RATES*/;
       update();
     }
     ['m','r','a','mem'].forEach(function(k){ $(k+n).oninput = update; });
+    $('is'+n).max = todayYmd();
+    $('st'+n).onchange = function(){ var on = $('st'+n).value === 'issued'; $('isw'+n).hidden = !on; if (on) $('is'+n).focus(); };
     $('x'+n).onclick = function(){ box.remove(); if (!$('lines').children.length) addLine(); update(); };
     box.read = function(){
       var r = box.rate; if (!r) return null;
@@ -745,7 +757,7 @@ var RATES = /*RATES*/;
       var line = { rateType: r.type, rate: r.type === '$' ? rateIn : rateIn / 100, payType: r.p,
         premium: parseFloat($('m'+n).value), members: r.type === '$' && r.p === 'PMPM' ? parseInt($('mem'+n).value, 10) : 1,
         months: r.p === 'One-time' ? 0 : parseFloat($('a'+n).value) };
-      return { r: r, line: line, out: calcLine(line), segs: box.segs, policy: $('pol'+n).value.trim() };
+      return { r: r, line: line, out: calcLine(line), segs: box.segs, policy: $('pol'+n).value.trim(), status: $('st'+n).value, issued: $('is'+n).value };
     };
     box.fx = function(res){
       $('fx'+n).textContent = res ? res.out.formula : 'Pick a product to see its rate.';
@@ -768,7 +780,6 @@ var RATES = /*RATES*/;
     $('t-adv').textContent = fmt(cents(tc)); $('t-av').textContent = fmt(cents(ta));
   }
   $('add-line').onclick = function(){ addLine(); };
-  $('a-status').onchange = function(){ var on = $('a-status').value === 'issued'; $('a-issued-wrap').hidden = !on; if (on) $('a-issued').focus(); };
   function fillClientFields(c){
     $('a-name').value = c ? c.name || '' : ''; $('a-dob').value = c ? c.dob || '' : ''; $('a-phone').value = c ? c.phone || '' : '';
     $('a-email').value = c ? c.email || '' : ''; $('a-address').value = c ? c.address || '' : ''; $('a-state').value = c ? c.state || '' : ''; $('a-notes').value = c ? c.notes || '' : '';
@@ -793,7 +804,7 @@ var RATES = /*RATES*/;
   function startAddFor(c){ resetAdd(); setExisting(c.id); fillClientFields(c); showTab('add'); $('add-form').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   function resetAdd(){
     $('lines').textContent = ''; fillClientFields(null); setExisting('');
-    $('a-sale').value = todayYmd(); $('a-eff').value = ''; $('a-renew').value = ''; $('a-status').value = 'submitted'; $('a-issued').value = ''; $('a-issued-wrap').hidden = true;
+    $('a-sale').value = todayYmd(); $('a-eff').value = ''; $('a-renew').value = '';
     voiceNotes = []; voicePhoto = null; $('voice-out').hidden = true; $('voice-msg').textContent = ''; $('voice-text').value = '';
     addLine();
   }
@@ -812,6 +823,7 @@ var RATES = /*RATES*/;
       if (l.rateType === '$' ? !(l.premium >= 0) : !(l.premium > 0)) problem = problem || 'Enter the premium for ' + res.r.n + '.';
       if (isNaN(l.rate) || l.rate < 0) problem = problem || 'Enter the rate for ' + res.r.n + '.';
       if (res.r.p !== 'One-time' && !(l.months >= 0)) problem = problem || 'Enter advance months for ' + res.r.n + '.';
+      if (res.status === 'issued' && !res.issued) problem = problem || 'What date was ' + res.r.n + ' issued? Enter its issue date.';
       lines.push(res);
     });
     if (!lines.length) problem = problem || 'Add at least one policy.';
@@ -820,8 +832,7 @@ var RATES = /*RATES*/;
     if (problem) { msg.className = 'msg err'; msg.textContent = problem; return; }
     var client = { name: name, dob: $('a-dob').value || '', phone: $('a-phone').value.trim(), email: $('a-email').value.trim(),
       address: $('a-address').value.trim(), state: $('a-state').value.trim(), notes: $('a-notes').value.trim() };
-    var existing = $('a-existing').value, status = $('a-status').value, issued = $('a-issued').value;
-    if (status === 'issued' && !issued) { msg.className = 'msg err'; msg.textContent = 'What date was it issued? Enter the issue date.'; $('a-issued').focus(); return; }
+    var existing = $('a-existing').value;
     saving = true; $('save').disabled = true; msg.textContent = 'Saving…';
     var clientP = existing
       ? setClient(existing, Object.assign({}, clients.filter(function(c){ return c.id === existing; })[0] || {}, client)).then(function(){ return existing; })
@@ -835,7 +846,9 @@ var RATES = /*RATES*/;
           sheetRate: res.r.r, sheet: res.r.src, sheetRef: res.r.ref, rateType: res.line.rateType, rate: res.line.rate, months: res.line.months,
           members: res.line.members, premium: res.line.premium, policyNumber: res.policy, renewals: res.segs.segments,
           saleDate: sale, effDate: $('a-eff').value || '', renewalDate: $('a-renew').value || '',
-          status: status, issuedDate: status === 'issued' ? issued : '', advancePaidDate: '', advancePaidAmount: null, cancelDate: '', createdAt: Date.now() };
+          // each policy has its own status and issue date, even for the same client
+          status: res.status, issuedDate: res.status === 'issued' ? res.issued : '',
+          advancePaidDate: res.status === 'issued' ? res.issued : '', advancePaidAmount: res.status === 'issued' ? cents(res.out.commission) : null, cancelDate: '', createdAt: Date.now() };
         chain = chain.then(function(){ return addDoc('policies', doc); });
       });
       return chain;
