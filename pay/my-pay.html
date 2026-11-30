@@ -104,6 +104,10 @@ tr.detail td{color:var(--muted);font-size:12.5px;padding-top:0;border-bottom-sty
 .status.issued{color:var(--warn);border-color:rgba(240,169,75,.45)}
 .status.paid{color:var(--accent);border-color:rgba(217,180,90,.55)}
 .status.cancelled{color:var(--danger);border-color:rgba(255,138,122,.45)}
+.todo-card.overdue{border:2px solid var(--danger);background:rgba(255,80,60,.16)}
+.todo-card.overdue .todo-title{color:var(--danger)}
+.status.overdue{color:#15110a;background:var(--danger);border-color:var(--danger)}
+.stat .range.overdue{color:var(--danger);font-weight:700}
 .status.late{color:#15110a;background:var(--warn);border-color:var(--warn)}
 .acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .acts input{padding:5px 7px;font-size:13px}
@@ -199,7 +203,7 @@ header h1{overflow-wrap:anywhere}
 
     <section class="panel">
       <h2>Waiting to be issued</h2>
-      <p class="hint">When one issues, enter the date and tap Mark issued &amp; paid. That records it as issued and your advance as paid that same day.</p>
+      <p class="hint">When one issues, enter the date and tap Mark issued &amp; paid. That records it as issued and your advance as paid that same day. Red = still not issued more than 2 weeks after its effective date (shown first).</p>
       <div class="todo" id="pending-body"></div>
       <p class="empty" id="pending-empty">No policies waiting to be issued.</p>
     </section>
@@ -659,6 +663,8 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   // ---- Policy math ----
   function polCalc(p){ return calcLine({ rateType: p.rateType, rate: p.rate, payType: p.payYears, premium: p.premium, members: p.members, months: p.months }); }
   function effOf(p){ return p.effDate || p.saleDate; }
+  // Whole days from a YYYY-MM-DD date to today (negative if it is in the future).
+  function daysSince(d){ if (!d) return 0; var a = d.split('-'), t = new Date(); return Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(+a[0], +a[1]-1, +a[2])) / 864e5); }
   function renewalOf(p){ return p.renewalDate || addMonths(effOf(p), 12); }
   function advanceCheck(p){
     var base = effOf(p);
@@ -727,15 +733,19 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   }
   function renderExpected(){
     var today = todayYmd(), horizon = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 25, 0));
-    var checks = {}, toget = 0, togetN = 0, pend = 0, pendN = 0;
+    var checks = {}, toget = 0, togetN = 0, pend = 0, pendN = 0, overdueCards = [], waitCards = [];
     var tb = $('toget-body'), pb = $('pending-body'); tb.textContent = ''; pb.textContent = '';
     policies.slice().sort(function(a,b){ return (a.saleDate < b.saleDate) ? 1 : -1; }).forEach(function(p){
       var res = polCalc(p);
       if (p.status === 'submitted') {
         pend += res.commission; pendN++;
-        var card = todoCard(p, [['Advance once issued', fmt(res.commission)], ['AV', fmt(res.av)], ['Sold', niceDate(p.saleDate)], ['Effective', niceDate(effOf(p))]]);
+        // Not issued 2 weeks after the effective date: shown in red, at the top of the list.
+        var days = daysSince(effOf(p)), overdue = days > 14;
+        var card = todoCard(p, [['Advance once issued', fmt(res.commission)], ['AV', fmt(res.av)], ['Sold', niceDate(p.saleDate)],
+          ['Effective', niceDate(effOf(p)), overdue ? el('span', 'status overdue', 'Not issued · ' + days + ' days') : null]]);
+        if (overdue) card.classList.add('overdue');
         var form = el('div', 'todo-form'); issueControl(p, form); card.appendChild(form);
-        pb.appendChild(card);
+        (overdue ? overdueCards : waitCards).push(card);
         return;
       }
       polEvents(p, horizon).forEach(function(e){
@@ -761,7 +771,9 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     });
     $('toget-empty').hidden = togetN > 0; $('pending-empty').hidden = pendN > 0;
     $('x-toget').textContent = fmt(cents(toget)); $('x-toget-n').textContent = togetN + (togetN === 1 ? ' policy' : ' policies') + ' issued, not paid yet';
-    $('x-pending').textContent = fmt(cents(pend)); $('x-pending-n').textContent = pendN + (pendN === 1 ? ' policy' : ' policies') + ' · advance once issued';
+    overdueCards.concat(waitCards).forEach(function(c){ pb.appendChild(c); });
+    $('x-pending').textContent = fmt(cents(pend)); $('x-pending-n').textContent = pendN + (pendN === 1 ? ' policy' : ' policies') + ' · advance once issued' + (overdueCards.length ? ' · ' + overdueCards.length + ' over 2 weeks past effective' : '');
+    $('x-pending-n').classList.toggle('overdue', overdueCards.length > 0);
     var nd = nextCheckDay();
     // overdue advances are counted on the next check
     Object.keys(checks).forEach(function(d){ if (d < nd && checks[d].adv) { var n = checks[nd] || (checks[nd] = { adv:0, out:0, res:0, cb:0 }); n.adv += checks[d].adv; checks[d].adv = 0; } });
