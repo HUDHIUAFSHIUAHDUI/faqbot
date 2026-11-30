@@ -222,6 +222,14 @@ header h1{overflow-wrap:anywhere}
       <div id="clients-list" style="display:grid;gap:12px"></div>
       <p class="empty" id="clients-empty">No clients yet. Add one on the Add policy tab.</p>
     </section>
+    <section class="panel" id="deleted-panel" hidden>
+      <h2>Recently deleted</h2>
+      <p class="hint">Deleted policies are kept here and can be put back any time.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Client · policy</th><th>Deleted</th><th></th></tr></thead>
+        <tbody id="deleted-body"></tbody>
+      </table></div>
+    </section>
   </section>
 
   <!-- ADD POLICY -->
@@ -281,6 +289,7 @@ header h1{overflow-wrap:anywhere}
 
   <section class="rules">
     <p><b>How this works.</b> Commission rates come from the OE 2026 Meda commission schedule (your Associate rate). A policy's advance = monthly premium × 12 × rate × advance months ÷ 12 (flat-dollar plans: the $ amount × advance months). Nothing is expected until you mark a policy Issued; then the advance is expected on the check for the week of the effective date, or the week you marked it issued if that is later. The first premiums (6 or 9, whatever the advance is) pay the advance back; each premium after that is paid to you on the check for its week, through the end of year 1. Residuals use the sheet's 2nd and 3rd rate columns for the years listed, from the renewal date on. If a client stops paying, mark the policy Cancelled with the first missed premium: nothing more is expected, and if you were already paid the advance, the part not yet paid back shows as a charge-back on that week's check.</p>
+    <p><b>Your records are safe.</b> Everything is saved to your claude.ai account, never just this browser. Deleting only moves a policy to Recently deleted. Every change is recorded with what it was before, and once a day a full copy of all your clients and policies is saved in your account (the last 30 days are kept), so Claude can put anything back if you ask.</p>
   </section>
 </div>
 
@@ -515,14 +524,32 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
 
   // ---- Storage: the owner's claude.ai account only ----
   var TRACKER_URL = 'https://claude.ai/artifact/AG67wwke8qBRZQYbgr49p5';
-  var clients = [], policies = [], dbRef = null, ready = { c:false, p:false };
+  // Safety: every change is recorded in "history" (what it looked like before and after), deleting only
+  // hides a policy (it can be restored), and once a day a full copy of everything is saved in "backups"
+  // (last 30 days kept). The status line says Saving… until the account confirms each change.
+  var clients = [], allPolicies = [], policies = [], dbRef = null, ready = { c:false, p:false }, pending = 0, saveError = '';
   function banner(text){ var b = $('banner'); b.textContent = text; b.hidden = !text; }
   function savedStatus(){
     if (!(ready.c && ready.p)) return;
-    var e = $('saved-status'); e.hidden = false; e.className = 'saved';
+    var e = $('saved-status'); e.hidden = false;
+    if (saveError) { e.className = 'saved off'; e.textContent = saveError; return; }
+    if (pending > 0) { e.className = 'saved off'; e.textContent = 'Saving… keep this page open'; return; }
+    e.className = 'saved';
     e.textContent = 'Saved to your account · ' + clients.length + (clients.length === 1 ? ' client' : ' clients') + ' · ' + policies.length + (policies.length === 1 ? ' policy' : ' policies');
   }
   function blocked(text){ dbRef = null; $('save').disabled = true; banner(text); var e = $('saved-status'); e.hidden = false; e.className = 'saved off'; e.textContent = 'Not saving'; }
+  function strip(o){ var b = Object.assign({}, o || {}); delete b.id; return b; }
+  // every write goes through here so the page knows when it is confirmed
+  function track(pr){
+    pending++; savedStatus();
+    return pr.then(function(v){ pending--; if (saveError) { saveError = ''; banner(''); } savedStatus(); return v; },
+      function(e){ pending--; saveError = 'Your last change was NOT saved (' + (e && e.code || 'error') + '). Do it again.'; banner(saveError); renderAll(); throw e; });
+  }
+  function logChange(col, id, what, before, after){
+    if (!dbRef) return;
+    dbRef.collection('history').add({ at: Date.now(), col: col, docId: id, what: what, before: before || null, after: after || null }).catch(function(){});
+  }
+  window.addEventListener('beforeunload', function(ev){ if (pending > 0) { ev.preventDefault(); ev.returnValue = ''; } });
   function connect(){
     var c = window.claude;
     $('save').disabled = true;
@@ -538,7 +565,8 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
         renderAll();
       }, onErr);
       db.collection('policies').onSnapshot(function(snap){
-        policies = snap.docs.map(function(d){ var o = Object.assign({}, d.data()); o.id = d.id; return o; });
+        allPolicies = snap.docs.map(function(d){ var o = Object.assign({}, d.data()); o.id = d.id; return o; });
+        policies = allPolicies.filter(function(p){ return !p.deleted; });
         if (!ready.p) { ready.p = true; if (ready.c) { banner(''); $('save').disabled = false; } }
         renderAll();
       }, onErr);
@@ -546,13 +574,52 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   }
   function setPolicy(id, patch){
     if (!dbRef) return Promise.reject({ code: 'not_connected' });
-    var cur = policies.filter(function(p){ return p.id === id; })[0];
+    var cur = allPolicies.filter(function(p){ return p.id === id; })[0];
     if (!cur) return Promise.reject({ code: 'missing' });
-    var body = Object.assign({}, cur, patch); delete body.id;
-    return dbRef.collection('policies').doc(id).set(body);
+    var before = strip(cur), body = Object.assign({}, before, patch);
+    return track(dbRef.collection('policies').doc(id).set(body)).then(function(v){ logChange('policies', id, 'change', before, body); return v; });
   }
-  function setClient(id, body){ var b = Object.assign({}, body); delete b.id; return dbRef.collection('clients').doc(id).set(b); }
-  function failMsg(e){ banner('Could not save that change (' + (e && e.code || 'error') + '). Try again.'); }
+  function setClient(id, body){
+    var cur = clients.filter(function(c){ return c.id === id; })[0], b = strip(body), before = cur ? strip(cur) : null;
+    return track(dbRef.collection('clients').doc(id).set(b)).then(function(v){ logChange('clients', id, 'change', before, b); return v; });
+  }
+  function addDoc(col, body){
+    return track(dbRef.collection(col).add(body)).then(function(ref){ logChange(col, ref.id, 'add', null, body); return ref; });
+  }
+  function failMsg(e){ if (!saveError) banner('Could not save that change (' + (e && e.code || 'error') + '). Try again.'); }
+
+  // Once a day: a full copy of every client and policy (deleted ones included), kept 30 days.
+  var backupDone = false;
+  function dailyBackup(){
+    if (backupDone || !dbRef || !(ready.c && ready.p)) return;
+    backupDone = true;
+    var today = todayYmd(), col = dbRef.collection('backups');
+    col.get().then(function(snap){
+      var have = snap.docs.map(function(d){ return { id: d.id, date: (d.data() || {}).date }; });
+      var cutoff = addDays(today, -30);
+      have.forEach(function(d){ if (d.date && d.date < cutoff) col.doc(d.id).delete().catch(function(){}); });
+      if (have.some(function(d){ return d.date === today; })) return;
+      if (!clients.length && !allPolicies.length) return;
+      var records = clients.map(function(c){ return { t: 'c', d: c }; }).concat(allPolicies.map(function(p){ return { t: 'p', d: p }; }));
+      var parts = [], cur = [], size = 0;
+      records.forEach(function(r){ var n = JSON.stringify(r).length; if (size + n > 150000 && cur.length) { parts.push(cur); cur = []; size = 0; } cur.push(r); size += n; });
+      if (cur.length) parts.push(cur);
+      var chain = Promise.resolve();
+      parts.forEach(function(part, i){
+        chain = chain.then(function(){
+          return col.doc(today + '-part' + (i + 1)).set({ date: today, at: Date.now(), part: i + 1, parts: parts.length,
+            clients: part.filter(function(r){ return r.t === 'c'; }).map(function(r){ return r.d; }),
+            policies: part.filter(function(r){ return r.t === 'p'; }).map(function(r){ return r.d; }) });
+        });
+      });
+      return chain;
+    }).then(function(){
+      // keep the change history for 120 days (daily copies cover the rest)
+      return dbRef.collection('history').where('at', '<', Date.now() - 120 * 864e5).limit(200).get().then(function(s){
+        s.docs.forEach(function(d){ dbRef.collection('history').doc(d.id).delete().catch(function(){}); });
+      });
+    }).catch(function(){ backupDone = false; });
+  }
 
   // ---- Policy math ----
   function polCalc(p){ return calcLine({ rateType: p.rateType, rate: p.rate, payType: p.payYears, premium: p.premium, members: p.members, months: p.months }); }
@@ -752,7 +819,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     btn('Edit', 'link', function(){ openEditor = openEditor === p.id ? null : p.id; renderClients(); });
     btn(pendingDelete === p.id ? 'Confirm delete' : 'Delete', 'link danger', function(){
       if (pendingDelete !== p.id) { pendingDelete = p.id; renderClients(); return; }
-      pendingDelete = null; dbRef && dbRef.collection('policies').doc(p.id).delete().catch(failMsg);
+      pendingDelete = null; setPolicy(p.id, { deleted: true, deletedAt: todayYmd() }).catch(failMsg);
     });
     box.appendChild(acts);
     if (openEditor === p.id) box.appendChild(policyEditor(p));
@@ -814,6 +881,16 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       if (!pols.length) card.appendChild(el('p', 'hint', 'No policies yet.'));
       pols.sort(function(a,b){ return a.saleDate < b.saleDate ? 1 : -1; }).forEach(function(p){ card.appendChild(policyBlock(p)); });
       list.appendChild(card);
+    });
+  }
+  function renderDeleted(){
+    var gone = allPolicies.filter(function(p){ return p.deleted; }), body = $('deleted-body');
+    body.textContent = ''; $('deleted-panel').hidden = !gone.length;
+    gone.forEach(function(p){
+      var tr = el('tr'); tr.appendChild(el('td', null, polTitle(p))); tr.appendChild(el('td', null, niceDate(p.deletedAt)));
+      var td = el('td', 'r'), b = el('button', 'btn small', 'Restore'); b.type = 'button';
+      b.onclick = function(){ b.disabled = true; setPolicy(p.id, { deleted: false, deletedAt: '' }).catch(failMsg); };
+      td.appendChild(b); tr.appendChild(td); body.appendChild(tr);
     });
   }
   $('c-search').oninput = renderClients;
@@ -944,7 +1021,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     saving = true; $('save').disabled = true; msg.textContent = 'Saving…';
     var clientP = existing
       ? setClient(existing, Object.assign({}, clients.filter(function(c){ return c.id === existing; })[0] || {}, client)).then(function(){ return existing; })
-      : dbRef.collection('clients').add(Object.assign({ createdAt: Date.now() }, client)).then(function(ref){ return ref.id; });
+      : addDoc('clients', Object.assign({ createdAt: Date.now() }, client)).then(function(ref){ return ref.id; });
     clientP.then(function(clientId){
       var chain = Promise.resolve();
       lines.forEach(function(res){
@@ -953,7 +1030,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
           members: res.line.members, premium: res.line.premium, policyNumber: res.policy, renewals: res.segs.segments,
           saleDate: sale, effDate: $('a-eff').value || '', renewalDate: $('a-renew').value || '',
           status: status, issuedDate: status === 'issued' ? todayYmd() : '', advancePaidDate: '', advancePaidAmount: null, cancelDate: '', createdAt: Date.now() };
-        chain = chain.then(function(){ return dbRef.collection('policies').add(doc); });
+        chain = chain.then(function(){ return addDoc('policies', doc); });
       });
       return chain;
     }).then(function(){
@@ -1080,7 +1157,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   }
   TABS.forEach(function(t){ $('tab-' + t).onclick = function(){ showTab(t); }; });
 
-  function renderAll(){ renderExpected(); renderResiduals(); renderClients(); renderExistingOptions(); savedStatus(); }
+  function renderAll(){ renderExpected(); renderResiduals(); renderClients(); renderDeleted(); renderExistingOptions(); savedStatus(); dailyBackup(); }
   var start = 'expect';
   try { var st = localStorage.getItem('payTab'); if (TABS.indexOf(st) >= 0) start = st; } catch(e){}
   showTab(start);
