@@ -1,0 +1,789 @@
+<title>My Pay &amp; Residuals</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/*BASE_CSS*/
+.status{display:inline-block;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.status.submitted{color:var(--muted)}
+.status.issued{color:var(--warn);border-color:rgba(240,169,75,.45)}
+.status.paid{color:var(--accent);border-color:rgba(217,180,90,.55)}
+.status.cancelled{color:var(--danger);border-color:rgba(255,138,122,.45)}
+.status.late{color:#15110a;background:var(--warn);border-color:var(--warn)}
+.acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.acts input{padding:5px 7px;font-size:13px}
+.acts input[type=date]{width:140px}
+.acts input.amt{width:96px}
+.btn.small{padding:5px 10px;font-size:13px}
+.client-card{border:1px solid var(--line);border-radius:9px;padding:12px;display:grid;gap:8px;background:rgba(0,0,0,.3)}
+.client-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline}
+.client-head h3{font:700 16px var(--display);letter-spacing:.03em;margin:0}
+.contact{font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 14px}
+.contact b{color:var(--ink);font-weight:500}
+.pol{border-top:1px dashed var(--line);padding-top:8px;display:grid;gap:6px}
+.pol-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:baseline}
+.pol-name{font-weight:600}
+.pol-facts{font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 14px}
+.pol-facts b{color:var(--ink);font-weight:500}
+.edit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.hint{font-size:12.5px;color:var(--muted);margin:0}
+header > div{min-width:0;flex:1 1 220px}
+.wrap > *{min-width:0}
+.tabs{flex-wrap:wrap;row-gap:0}
+.tabs button{padding:10px 10px}
+header h1{overflow-wrap:anywhere}
+@media (max-width:480px){header h1{font-size:24px}.logo{width:64px;height:64px}}
+</style>
+
+<div class="wrap">
+  <header>
+    <!--LOGO-->
+    <div>
+      <h1>My Pay &amp; Residuals</h1>
+      <p class="brand">National Closers Collective</p>
+      <p class="sub">What's coming on each check, and what each policy will keep paying you</p>
+      <p class="saved" id="saved-status" hidden></p>
+    </div>
+  </header>
+
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tab-expect" aria-selected="true" aria-controls="page-expect">Expected pay</button>
+    <button type="button" role="tab" id="tab-resid" aria-selected="false" aria-controls="page-resid">Residuals</button>
+    <button type="button" role="tab" id="tab-clients" aria-selected="false" aria-controls="page-clients">Clients</button>
+    <button type="button" role="tab" id="tab-add" aria-selected="false" aria-controls="page-add">Add policy</button>
+  </div>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <!-- EXPECTED PAY -->
+  <section class="page" id="page-expect" role="tabpanel" aria-labelledby="tab-expect">
+    <section class="stats" aria-label="Pay summary">
+      <div class="stat"><span class="label">Next check</span><span class="big" id="x-next">$0.00</span><span class="range" id="x-next-date"></span></div>
+      <div class="stat"><span class="label">Advances to collect</span><span class="big warn" id="x-toget">$0.00</span><span class="range" id="x-toget-n">Issued, not paid yet</span></div>
+      <div class="stat"><span class="label">Waiting to be issued</span><span class="big ink" id="x-pending">$0.00</span><span class="range" id="x-pending-n">Advance once issued</span></div>
+      <div class="stat"><span class="label">Residuals per month</span><span class="big" id="x-resmo">$0.00</span><span class="range" id="x-resmo-sub">From policies already paying residuals</span></div>
+    </section>
+
+    <section class="panel">
+      <h2>Advances to collect</h2>
+      <p class="hint">Issued policies whose advance you haven't marked paid. When the money comes in, enter the amount and tap Got paid.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Client · policy</th><th class="r">Advance</th><th>Expected check</th><th>Got paid</th></tr></thead>
+        <tbody id="toget-body"></tbody>
+      </table></div>
+      <p class="empty" id="toget-empty">No advances waiting. Mark a policy Issued to start expecting its advance.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Waiting to be issued</h2>
+      <p class="hint">Nothing is expected from these until you mark them Issued.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Client · policy</th><th class="r">Advance once issued</th><th>Effective</th><th>Issued on</th></tr></thead>
+        <tbody id="pending-body"></tbody>
+      </table></div>
+      <p class="empty" id="pending-empty">No policies waiting to be issued.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Upcoming checks</h2>
+      <p class="hint">Each week (Monday to Sunday) has its own check, paid the Tuesday two weeks after that week. Advances show here until you mark them paid; payouts after the advance and residuals assume the client keeps paying.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Check (Tuesday)</th><th>For the week of</th><th class="r">Advances</th><th class="r">After-advance payouts</th><th class="r">Residuals</th><th class="r">Charge-backs</th><th class="r">Total</th></tr></thead>
+        <tbody id="checks-body"></tbody>
+      </table></div>
+      <p class="empty" id="checks-empty">No checks coming yet.</p>
+    </section>
+  </section>
+
+  <!-- RESIDUALS -->
+  <section class="page" id="page-resid" role="tabpanel" aria-labelledby="tab-resid" hidden>
+    <section class="panel">
+      <h2>Residuals by policy</h2>
+      <p class="hint">What each issued policy pays you after its first year, from the renewal date on, as long as the client keeps paying. Each month's residual is on the check for the week that premium is paid.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Client · policy</th><th>Residual rate (sheet)</th><th class="r">Per month</th><th>First residual check</th><th>Status</th></tr></thead>
+        <tbody id="resid-body"></tbody>
+      </table></div>
+      <p class="empty" id="resid-empty">No residuals yet. Issued policies show here.</p>
+    </section>
+    <section class="panel">
+      <h2>Residual income by month</h2>
+      <p class="hint">Residuals counted in the month of the check they are on, for the next 24 months.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Month</th><th class="r">Residuals</th><th class="r">Policies paying</th></tr></thead>
+        <tbody id="resmonth-body"></tbody>
+      </table></div>
+      <p class="empty" id="resmonth-empty">No residuals in the next 24 months yet.</p>
+    </section>
+  </section>
+
+  <!-- CLIENTS -->
+  <section class="page" id="page-clients" role="tabpanel" aria-labelledby="tab-clients" hidden>
+    <section class="panel">
+      <div class="page-head">
+        <h2>Clients</h2>
+        <label class="f-client" style="max-width:320px">Search<input type="search" id="c-search" placeholder="Name, phone, email or policy #"></label>
+      </div>
+      <div id="clients-list" style="display:grid;gap:12px"></div>
+      <p class="empty" id="clients-empty">No clients yet. Add one on the Add policy tab.</p>
+    </section>
+  </section>
+
+  <!-- ADD POLICY -->
+  <section class="page" id="page-add" role="tabpanel" aria-labelledby="tab-add" hidden>
+    <form class="panel" id="add-form" autocomplete="off">
+      <h2 id="add-title">Add policy</h2>
+      <section class="voice" id="voice" hidden>
+        <h3>Fill it in for me</h3>
+        <div class="row" id="photo-row" hidden style="align-items:center">
+          <label class="btn primary" for="photo-in" style="display:inline-block">Upload photo of client sheet</label>
+          <input type="file" id="photo-in" accept="image/jpeg,image/png,image/webp" hidden>
+          <span class="sub" style="margin:0">Claude reads the sheet and fills in the client and policies below.</span>
+        </div>
+        <p class="hint">Or tap the box, use your keyboard's microphone to say the client and policies (or type them), then tap Fill in. To fix something, say or type the fix and tap Fill in again. Nothing is saved until you tap Save.</p>
+        <textarea id="voice-text" aria-label="What you said" placeholder="e.g. Jane Doe, born May 6 2006, Texas, 956 555 0100, jane@example.com. Sold today, effective December 1st. UHOne HealthProtectorGuard 2000 at 76.75, policy 451538657…"></textarea>
+        <div class="row" style="align-items:center">
+          <button type="button" class="btn" id="voice-go">Fill in</button>
+          <button type="button" class="btn" id="voice-stop" hidden>Stop</button>
+          <button type="button" class="btn link" id="voice-clear">Start over</button>
+          <span class="msg" id="voice-msg" role="status"></span>
+        </div>
+        <div class="voice-out" id="voice-out" hidden></div>
+      </section>
+
+      <h3 class="sub" style="font:700 15px var(--display);color:var(--accent);margin:4px 0 0">Client</h3>
+      <div class="row">
+        <label class="f-client">Existing client<select id="a-existing"><option value="">New client</option></select></label>
+      </div>
+      <div class="row">
+        <label class="f-client">Name<input type="text" id="a-name" maxlength="80"></label>
+        <label class="f-date">Date of birth<input type="date" id="a-dob"></label>
+        <label class="f-phone">Phone<input type="tel" id="a-phone" maxlength="30" inputmode="tel"></label>
+        <label class="f-client">Email<input type="email" id="a-email" maxlength="120" inputmode="email"></label>
+      </div>
+      <div class="row">
+        <label class="f-client">Address<input type="text" id="a-address" maxlength="160"></label>
+        <label class="f-phone">State<input type="text" id="a-state" maxlength="20"></label>
+        <label class="f-client">Notes<input type="text" id="a-notes" maxlength="200"></label>
+      </div>
+
+      <h3 class="sub" style="font:700 15px var(--display);color:var(--accent);margin:4px 0 0">Policies</h3>
+      <div class="row">
+        <label class="f-date">Sale date<input type="date" id="a-sale" required></label>
+        <label class="f-date">Effective date<input type="date" id="a-eff"></label>
+        <label class="f-date">Renewal date<input type="date" id="a-renew"></label>
+        <label class="f-date">Status<select id="a-status"><option value="submitted">Submitted</option><option value="issued">Already issued</option></select></label>
+      </div>
+      <p class="hint">Effective date is the first premium (blank = sale date). Renewal date is when year 2 starts (blank = 12 months after the effective date).</p>
+      <div id="lines" style="display:grid;gap:10px"></div>
+      <div><button type="button" class="btn" id="add-line">+ Add another policy</button></div>
+      <div class="total">
+        <span>Advance <strong class="num" id="t-adv">$0.00</strong> · AV <span class="num" id="t-av">$0.00</span></span>
+        <span style="display:flex;gap:10px;align-items:center"><span class="msg" id="save-msg" role="status"></span><button type="submit" class="btn primary" id="save">Save</button></span>
+      </div>
+    </form>
+  </section>
+
+  <section class="rules">
+    <p><b>How this works.</b> Commission rates come from the OE 2026 Meda commission schedule (your Associate rate). A policy's advance = monthly premium × 12 × rate × advance months ÷ 12 (flat-dollar plans: the $ amount × advance months). Nothing is expected until you mark a policy Issued; then the advance is expected on the check for the week of the effective date, or the week you marked it issued if that is later. The first premiums (6 or 9, whatever the advance is) pay the advance back; each premium after that is paid to you on the check for its week, through the end of year 1. Residuals use the sheet's 2nd and 3rd rate columns for the years listed, from the renewal date on. If a client stops paying, mark the policy Cancelled with the first missed premium: nothing more is expected, and if you were already paid the advance, the part not yet paid back shows as a charge-back on that week's check.</p>
+  </section>
+</div>
+
+<script>
+/*COMMISSION_JS*/
+</script>
+<script>
+var RATES = /*RATES*/;
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var money = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+  var fmt = function(x){ return money.format(x || 0); };
+  function ymd(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+  function parseYmd(s){ var p = s.split('-'); return new Date(+p[0], +p[1]-1, +p[2]); }
+  function addDays(s, n){ var d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); }
+  function niceDate(s){ return s ? parseYmd(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : '—'; }
+  function monthName(idx){ return new Date(Math.floor(idx/12), idx%12, 1).toLocaleDateString('en-US',{month:'short',year:'numeric'}); }
+  function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function todayYmd(){ return ymd(new Date()); }
+
+  // ---- Rates (current schedule only) ----
+  RATES.forEach(function(r, i){ r.id = i; var p = parseRate(r.r); r.type = p.type; r.value = p.value; });
+  var carriers = Array.from(new Set(RATES.map(function(r){ return r.c; }))).sort(function(a,b){ return a.localeCompare(b); });
+  function rateShown(r){ return r.type === '$' ? '$' + cents(r.value).toFixed(2) : r.r; }
+  function rateLabel(r){ var parts = [r.n]; if (r.s) parts.push(r.s); parts.push(r.g); return parts.join(' · ') + '  —  ' + rateShown(r); }
+
+  // ---- Storage: the owner's claude.ai account only ----
+  var TRACKER_URL = '/*SELF_URL*/';
+  var clients = [], policies = [], dbRef = null, ready = { c:false, p:false };
+  function banner(text){ var b = $('banner'); b.textContent = text; b.hidden = !text; }
+  function savedStatus(){
+    if (!(ready.c && ready.p)) return;
+    var e = $('saved-status'); e.hidden = false; e.className = 'saved';
+    e.textContent = 'Saved to your account · ' + clients.length + (clients.length === 1 ? ' client' : ' clients') + ' · ' + policies.length + (policies.length === 1 ? ' policy' : ' policies');
+  }
+  function blocked(text){ dbRef = null; $('save').disabled = true; banner(text); var e = $('saved-status'); e.hidden = false; e.className = 'saved off'; e.textContent = 'Not saving'; }
+  function connect(){
+    var c = window.claude;
+    $('save').disabled = true;
+    if (!c || typeof c.use !== 'function') { blocked('This copy cannot save. Open your tracker on claude.ai: ' + TRACKER_URL); return; }
+    banner('Loading your clients and policies…');
+    c.use('db').then(function(db){
+      if (!db) { blocked('Could not reach your saved data, so saving is turned off to keep your records safe. Make sure you are signed in to claude.ai, then reload.'); return; }
+      dbRef = db;
+      var onErr = function(err){ blocked('Could not load your saved data (' + err.code + '). Saving is turned off so nothing gets lost. Reload to try again.'); };
+      db.collection('clients').onSnapshot(function(snap){
+        clients = snap.docs.map(function(d){ var o = Object.assign({}, d.data()); o.id = d.id; return o; });
+        if (!ready.c) { ready.c = true; if (ready.p) { banner(''); $('save').disabled = false; } }
+        renderAll();
+      }, onErr);
+      db.collection('policies').onSnapshot(function(snap){
+        policies = snap.docs.map(function(d){ var o = Object.assign({}, d.data()); o.id = d.id; return o; });
+        if (!ready.p) { ready.p = true; if (ready.c) { banner(''); $('save').disabled = false; } }
+        renderAll();
+      }, onErr);
+    }, function(){ blocked('Could not reach your saved data. Reload to try again.'); });
+  }
+  function setPolicy(id, patch){
+    if (!dbRef) return Promise.reject({ code: 'not_connected' });
+    var cur = policies.filter(function(p){ return p.id === id; })[0];
+    if (!cur) return Promise.reject({ code: 'missing' });
+    var body = Object.assign({}, cur, patch); delete body.id;
+    return dbRef.collection('policies').doc(id).set(body);
+  }
+  function setClient(id, body){ var b = Object.assign({}, body); delete b.id; return dbRef.collection('clients').doc(id).set(b); }
+  function failMsg(e){ banner('Could not save that change (' + (e && e.code || 'error') + '). Try again.'); }
+
+  // ---- Policy math ----
+  function polCalc(p){ return calcLine({ rateType: p.rateType, rate: p.rate, payType: p.payYears, premium: p.premium, members: p.members, months: p.months }); }
+  function effOf(p){ return p.effDate || p.saleDate; }
+  function renewalOf(p){ return p.renewalDate || addMonths(effOf(p), 12); }
+  function advanceCheck(p){
+    var base = effOf(p);
+    if (p.issuedDate && p.issuedDate > base) base = p.issuedDate;
+    return checkDate(base);
+  }
+  // Everything a policy is expected to pay, as cash events on checks.
+  // kinds: adv (advance, only until marked paid), out (after-advance payouts), res (residuals), cb (charge-back)
+  function polEvents(p, horizon){
+    var out = [];
+    if (p.status !== 'issued' && p.status !== 'cancelled') return out;
+    if (p.status === 'cancelled' && !p.cancelDate) return out;
+    var res = polCalc(p), eff = effOf(p), cancel = p.status === 'cancelled' ? p.cancelDate : '';
+    var ev = lineSchedule(res, p.saleDate, eff, cancel);
+    var paid = !!p.advancePaidDate;
+    ev.forEach(function(e, i){
+      if (e.advancePaid) {
+        if (!paid && !cancel) out.push({ kind: 'adv', date: advanceCheck(p), amt: e.advancePaid });
+        else if (!paid && cancel) { /* advance never paid and the policy cancelled: nothing expected */ }
+      }
+      if (e.earnedPaid) out.push({ kind: 'out', date: e.payDate, amt: e.earnedPaid });
+      if (e.chargeback && paid) out.push({ kind: 'cb', date: e.payDate, amt: e.chargeback });
+    });
+    var segs = p.renewals || [];
+    if (segs.length && p.payYears !== 'One-time') {
+      residualSchedule({ premium: p.premium, members: p.members, payType: p.payYears }, segs, renewalOf(p), horizon, cancel).forEach(function(e){
+        out.push({ kind: 'res', date: e.payDate, amt: e.residual, year: e.year });
+      });
+    }
+    return out;
+  }
+  function clientOf(p){ return clients.filter(function(c){ return c.id === p.clientId; })[0] || null; }
+  function polTitle(p){ var c = clientOf(p); return (c ? c.name : 'Unknown client') + ' · ' + p.carrier + ' ' + p.product + (p.policyNumber ? ' #' + p.policyNumber : ''); }
+
+  // ---- Expected pay tab ----
+  function nextCheckDay(){ var d = new Date(); d.setDate(d.getDate() + ((2 - d.getDay() + 7) % 7)); return ymd(d); }
+  function dateInput(val){ var i = el('input'); i.type = 'date'; i.value = val || todayYmd(); return i; }
+  function renderExpected(){
+    var today = todayYmd(), horizon = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 25, 0));
+    var checks = {}, toget = 0, togetN = 0, pend = 0, pendN = 0;
+    var tb = $('toget-body'), pb = $('pending-body'); tb.textContent = ''; pb.textContent = '';
+    policies.slice().sort(function(a,b){ return (a.saleDate < b.saleDate) ? 1 : -1; }).forEach(function(p){
+      var res = polCalc(p);
+      if (p.status === 'submitted') {
+        pend += res.commission; pendN++;
+        var tr = el('tr');
+        tr.appendChild(el('td', null, polTitle(p)));
+        tr.appendChild(el('td', 'r num', fmt(res.commission)));
+        tr.appendChild(el('td', null, niceDate(effOf(p))));
+        var td = el('td'), box = el('div', 'acts'), di = dateInput(today), b = el('button', 'btn small primary', 'Issued');
+        b.type = 'button';
+        b.onclick = function(){ b.disabled = true; setPolicy(p.id, { status: 'issued', issuedDate: di.value || today }).catch(failMsg); };
+        box.appendChild(di); box.appendChild(b); td.appendChild(box); tr.appendChild(td);
+        pb.appendChild(tr);
+        return;
+      }
+      polEvents(p, horizon).forEach(function(e){
+        var c = checks[e.date] || (checks[e.date] = { adv:0, out:0, res:0, cb:0 });
+        c[e.kind] += e.amt;
+      });
+      if (p.status === 'issued' && !p.advancePaidDate && res.commission > 0) {
+        toget += res.commission; togetN++;
+        var exp = advanceCheck(p), late = exp < today;
+        var tr2 = el('tr');
+        tr2.appendChild(el('td', null, polTitle(p)));
+        tr2.appendChild(el('td', 'r num', fmt(res.commission)));
+        var tdx = el('td'); tdx.appendChild(document.createTextNode('Tue ' + niceDate(exp) + ' '));
+        if (late) tdx.appendChild(el('span', 'status late', 'Late'));
+        tr2.appendChild(tdx);
+        var td2 = el('td'), box2 = el('div', 'acts'), d2 = dateInput(today), amt = el('input', 'amt');
+        amt.type = 'number'; amt.step = 'any'; amt.min = '0'; amt.value = cents(res.commission).toFixed(2); amt.setAttribute('aria-label', 'Amount paid');
+        var b2 = el('button', 'btn small primary', 'Got paid'); b2.type = 'button';
+        b2.onclick = function(){
+          var v = parseFloat(amt.value);
+          if (!(v >= 0)) { amt.focus(); return; }
+          b2.disabled = true; setPolicy(p.id, { advancePaidDate: d2.value || today, advancePaidAmount: cents(v) }).catch(failMsg);
+        };
+        box2.appendChild(d2); box2.appendChild(amt); box2.appendChild(b2); td2.appendChild(box2); tr2.appendChild(td2);
+        tb.appendChild(tr2);
+      }
+    });
+    $('toget-empty').hidden = togetN > 0; $('pending-empty').hidden = pendN > 0;
+    $('x-toget').textContent = fmt(cents(toget)); $('x-toget-n').textContent = togetN + (togetN === 1 ? ' policy' : ' policies') + ' issued, not paid yet';
+    $('x-pending').textContent = fmt(cents(pend)); $('x-pending-n').textContent = pendN + (pendN === 1 ? ' policy' : ' policies') + ' · advance once issued';
+    var nd = nextCheckDay();
+    // overdue advances are counted on the next check
+    Object.keys(checks).forEach(function(d){ if (d < nd && checks[d].adv) { var n = checks[nd] || (checks[nd] = { adv:0, out:0, res:0, cb:0 }); n.adv += checks[d].adv; checks[d].adv = 0; } });
+    var nx = checks[nd];
+    $('x-next').textContent = fmt(nx ? cents(nx.adv + nx.out + nx.res + nx.cb) : 0);
+    $('x-next-date').textContent = 'Tue ' + niceDate(nd) + ' · week of ' + niceDate(addDays(nd, -15)) + ' – ' + niceDate(addDays(nd, -9));
+    var body = $('checks-body'); body.textContent = '';
+    var keys = Object.keys(checks).filter(function(d){ var c = checks[d]; return d >= nd && cents(c.adv + c.out + c.res) + cents(c.cb) !== 0; }).sort().slice(0, 26);
+    $('checks-empty').hidden = keys.length > 0;
+    keys.forEach(function(d){
+      var c = checks[d], tr = el('tr'); if (d === nd) tr.className = 'now';
+      tr.appendChild(el('td', null, 'Tue ' + niceDate(d) + (d === nd ? ' (next)' : '')));
+      tr.appendChild(el('td', null, niceDate(addDays(d, -15)) + ' – ' + niceDate(addDays(d, -9))));
+      [c.adv, c.out, c.res, c.cb, c.adv + c.out + c.res + c.cb].forEach(function(v){ tr.appendChild(el('td', 'r num' + (cents(v) === 0 ? ' zero' : ''), fmt(cents(v)))); });
+      body.appendChild(tr);
+    });
+    // residuals per month right now: the current month's residual checks
+    var nowIdx = monthIndex(today), resNow = 0;
+    Object.keys(checks).forEach(function(d){ if (monthIndex(d) === nowIdx) resNow += checks[d].res; });
+    $('x-resmo').textContent = fmt(cents(resNow));
+    $('x-resmo-sub').textContent = 'Residuals on this month’s checks';
+  }
+
+  // ---- Residuals tab ----
+  function renderResiduals(){
+    var today = todayYmd(), horizon = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 25, 0));
+    var body = $('resid-body'); body.textContent = '';
+    var months = {}, rows = 0;
+    policies.slice().sort(function(a,b){ return polTitle(a).localeCompare(polTitle(b)); }).forEach(function(p){
+      if (p.status === 'submitted') return;
+      var segs = p.renewals || [];
+      var ev = polEvents(p, horizon).filter(function(e){ return e.kind === 'res'; });
+      ev.forEach(function(e){
+        var mi = monthIndex(e.date), m = months[mi] || (months[mi] = { amt:0, pols:{} });
+        m.amt += e.amt; m.pols[p.id] = true;
+      });
+      rows++;
+      var tr = el('tr');
+      tr.appendChild(el('td', null, polTitle(p)));
+      tr.appendChild(el('td', null, renewalText(segs)));
+      var first = ev[0];
+      tr.appendChild(el('td', 'r num', first ? fmt(first.amt) : fmt(0)));
+      tr.appendChild(el('td', null, first ? 'Tue ' + niceDate(first.date) + ' (renews ' + niceDate(renewalOf(p)) + ')' : (segs.length ? (p.status === 'cancelled' ? 'Cancelled' : 'After ' + niceDate(horizon)) : 'No residual on the sheet')));
+      var st = el('td'); st.appendChild(statusPill(p)); tr.appendChild(st);
+      body.appendChild(tr);
+    });
+    $('resid-empty').hidden = rows > 0;
+    var mb = $('resmonth-body'); mb.textContent = '';
+    var keys = Object.keys(months).map(Number).sort(function(a,b){ return a-b; });
+    $('resmonth-empty').hidden = keys.length > 0;
+    keys.forEach(function(k){
+      var tr = el('tr'); if (k === monthIndex(today)) tr.className = 'now';
+      tr.appendChild(el('td', null, monthName(k)));
+      tr.appendChild(el('td', 'r num', fmt(cents(months[k].amt))));
+      tr.appendChild(el('td', 'r num', String(Object.keys(months[k].pols).length)));
+      mb.appendChild(tr);
+    });
+  }
+
+  // ---- Clients tab ----
+  function statusPill(p){
+    if (p.status === 'cancelled') return el('span', 'status cancelled', 'Cancelled');
+    if (p.status === 'submitted') return el('span', 'status submitted', 'Submitted');
+    if (p.advancePaidDate) return el('span', 'status paid', 'Advance paid');
+    return el('span', 'status issued', 'Issued');
+  }
+  var pendingDelete = null, openEditor = null;
+  function policyBlock(p){
+    var res = polCalc(p), box = el('div', 'pol');
+    var top = el('div', 'pol-top');
+    top.appendChild(el('span', 'pol-name', p.carrier + ' · ' + p.product + (p.states && p.states !== 'USA' ? ' (' + p.states + ')' : '')));
+    top.appendChild(statusPill(p));
+    box.appendChild(top);
+    var facts = el('div', 'pol-facts');
+    var add = function(label, val){ var s = el('span'); s.appendChild(document.createTextNode(label + ' ')); s.appendChild(el('b', null, val)); facts.appendChild(s); };
+    add('Policy #', p.policyNumber || '—');
+    add('Premium', fmt(p.premium) + '/mo');
+    add('Rate', p.rateType === '$' ? '$' + cents(p.rate).toFixed(2) + '/mo' : cents(p.rate * 100) + '%');
+    add('Advance', fmt(res.commission) + ' (' + p.months + ' mo)');
+    add('Sold', niceDate(p.saleDate));
+    add('Effective', niceDate(effOf(p)));
+    if (p.issuedDate) add('Issued', niceDate(p.issuedDate));
+    if (p.advancePaidDate) add('Advance paid', niceDate(p.advancePaidDate) + ' · ' + fmt(p.advancePaidAmount));
+    if (p.status === 'cancelled') add('Cancelled', niceDate(p.cancelDate));
+    add('Renews', niceDate(renewalOf(p)));
+    add('Residual', renewalText(p.renewals || []));
+    box.appendChild(facts);
+    var acts = el('div', 'acts');
+    var btn = function(text, cls, fn){ var b = el('button', 'btn small ' + (cls || ''), text); b.type = 'button'; b.onclick = fn; acts.appendChild(b); return b; };
+    if (p.status === 'submitted') {
+      var di = dateInput(todayYmd()); acts.appendChild(di);
+      btn('Issued', 'primary', function(){ setPolicy(p.id, { status: 'issued', issuedDate: di.value || todayYmd() }).catch(failMsg); });
+    }
+    if (p.status === 'issued' && !p.advancePaidDate) {
+      var d2 = dateInput(todayYmd()), amt = el('input', 'amt'); amt.type = 'number'; amt.step = 'any'; amt.min = '0'; amt.value = cents(res.commission).toFixed(2); amt.setAttribute('aria-label', 'Amount paid');
+      acts.appendChild(d2); acts.appendChild(amt);
+      btn('Got paid', 'primary', function(){ var v = parseFloat(amt.value); if (!(v >= 0)) return; setPolicy(p.id, { advancePaidDate: d2.value || todayYmd(), advancePaidAmount: cents(v) }).catch(failMsg); });
+    }
+    if (p.advancePaidDate) btn('Undo paid', 'link', function(){ setPolicy(p.id, { advancePaidDate: '', advancePaidAmount: null }).catch(failMsg); });
+    if (p.status === 'issued') btn('Back to submitted', 'link', function(){ setPolicy(p.id, { status: 'submitted', issuedDate: '' }).catch(failMsg); });
+    if (p.status !== 'cancelled') {
+      var dc = dateInput(todayYmd()); dc.setAttribute('aria-label', 'First missed premium');
+      var cwrap = el('span', 'acts'); cwrap.appendChild(el('span', 'hint', 'Missed premium on')); cwrap.appendChild(dc);
+      acts.appendChild(cwrap);
+      btn('Cancelled', 'link danger', function(){ setPolicy(p.id, { status: 'cancelled', cancelDate: dc.value || todayYmd() }).catch(failMsg); });
+    } else {
+      btn('Reinstate', 'link', function(){ setPolicy(p.id, { status: p.issuedDate ? 'issued' : 'submitted', cancelDate: '' }).catch(failMsg); });
+    }
+    btn('Edit', 'link', function(){ openEditor = openEditor === p.id ? null : p.id; renderClients(); });
+    btn(pendingDelete === p.id ? 'Confirm delete' : 'Delete', 'link danger', function(){
+      if (pendingDelete !== p.id) { pendingDelete = p.id; renderClients(); return; }
+      pendingDelete = null; dbRef && dbRef.collection('policies').doc(p.id).delete().catch(failMsg);
+    });
+    box.appendChild(acts);
+    if (openEditor === p.id) box.appendChild(policyEditor(p));
+    return box;
+  }
+  function policyEditor(p){
+    var wrap = el('div', 'edit-grid');
+    var field = function(label, type, val, step){ var l = el('label', null, label); var i = el('input'); i.type = type; if (step) i.step = step; i.value = val == null ? '' : val; l.appendChild(i); wrap.appendChild(l); return i; };
+    var prem = field('Monthly premium', 'number', p.premium, 'any');
+    var rate = field(p.rateType === '$' ? 'Rate ($/mo)' : 'Rate (%)', 'number', p.rateType === '$' ? p.rate : cents(p.rate * 100), 'any');
+    var mos = field('Advance months', 'number', p.months, '1');
+    var pol = field('Policy #', 'text', p.policyNumber || '');
+    var sale = field('Sale date', 'date', p.saleDate);
+    var eff = field('Effective date', 'date', p.effDate || '');
+    var ren = field('Renewal date', 'date', p.renewalDate || '');
+    var save = el('button', 'btn small primary', 'Save changes'); save.type = 'button';
+    save.onclick = function(){
+      var r = parseFloat(rate.value), pr = parseFloat(prem.value), m = parseFloat(mos.value);
+      if (!(pr >= 0) || !(r >= 0) || !(m >= 0) || !sale.value) { banner('Check the premium, rate, advance months and sale date.'); return; }
+      openEditor = null;
+      setPolicy(p.id, { premium: pr, rate: p.rateType === '$' ? r : r / 100, months: Math.min(12, m), policyNumber: pol.value.trim(), saleDate: sale.value, effDate: eff.value, renewalDate: ren.value }).catch(failMsg);
+    };
+    var l = el('label', null, ' '); l.appendChild(save); wrap.appendChild(l);
+    return wrap;
+  }
+  function clientEditor(c){
+    var wrap = el('div', 'edit-grid');
+    var field = function(label, type, key){ var l = el('label', null, label); var i = el('input'); i.type = type; i.value = c[key] || ''; l.appendChild(i); wrap.appendChild(l); return [key, i]; };
+    var fs = [field('Name','text','name'), field('Date of birth','date','dob'), field('Phone','tel','phone'), field('Email','email','email'), field('Address','text','address'), field('State','text','state'), field('Notes','text','notes')];
+    var save = el('button', 'btn small primary', 'Save contact'); save.type = 'button';
+    save.onclick = function(){ var body = Object.assign({}, c); fs.forEach(function(f){ body[f[0]] = f[1].value.trim(); }); if (!body.name) return; openEditor = null; setClient(c.id, body).catch(failMsg); };
+    var l = el('label', null, ' '); l.appendChild(save); wrap.appendChild(l);
+    return wrap;
+  }
+  function renderClients(){
+    var q = $('c-search').value.trim().toLowerCase();
+    var list = $('clients-list'); list.textContent = '';
+    var shown = clients.slice().sort(function(a,b){ return (a.name || '').localeCompare(b.name || ''); }).filter(function(c){
+      if (!q) return true;
+      var hay = [c.name, c.phone, c.email, c.address, c.notes].join(' ').toLowerCase();
+      if (hay.indexOf(q) >= 0) return true;
+      return policies.some(function(p){ return p.clientId === c.id && String(p.policyNumber || '').toLowerCase().indexOf(q) >= 0; });
+    });
+    $('clients-empty').hidden = shown.length > 0;
+    $('clients-empty').textContent = clients.length ? 'No clients match that search.' : 'No clients yet. Add one on the Add policy tab.';
+    shown.forEach(function(c){
+      var card = el('div', 'client-card'), head = el('div', 'client-head');
+      head.appendChild(el('h3', null, c.name || '(no name)'));
+      var ha = el('div', 'acts');
+      var eb = el('button', 'btn small link', 'Edit contact'); eb.type = 'button'; eb.onclick = function(){ openEditor = openEditor === 'c:' + c.id ? null : 'c:' + c.id; renderClients(); };
+      var ab = el('button', 'btn small', '+ Policy'); ab.type = 'button'; ab.onclick = function(){ startAddFor(c); };
+      ha.appendChild(eb); ha.appendChild(ab); head.appendChild(ha); card.appendChild(head);
+      var ct = el('div', 'contact');
+      var add = function(label, v){ if (!v) return; var s = el('span'); s.appendChild(document.createTextNode(label + ' ')); s.appendChild(el('b', null, v)); ct.appendChild(s); };
+      add('DOB', c.dob ? niceDate(c.dob) : ''); add('Phone', c.phone); add('Email', c.email); add('Address', [c.address, c.state].filter(Boolean).join(', ')); add('Notes', c.notes);
+      card.appendChild(ct);
+      if (openEditor === 'c:' + c.id) card.appendChild(clientEditor(c));
+      var pols = policies.filter(function(p){ return p.clientId === c.id; });
+      if (!pols.length) card.appendChild(el('p', 'hint', 'No policies yet.'));
+      pols.sort(function(a,b){ return a.saleDate < b.saleDate ? 1 : -1; }).forEach(function(p){ card.appendChild(policyBlock(p)); });
+      list.appendChild(card);
+    });
+  }
+  $('c-search').oninput = renderClients;
+
+  // ---- Add policy form ----
+  var lineSeq = 0;
+  function addLine(){
+    var n = ++lineSeq, box = el('div', 'line');
+    box.innerHTML =
+      '<div class="line-grid">' +
+        '<label>Carrier<select id="c'+n+'"><option value="">Choose carrier</option></select></label>' +
+        '<label>Product<select id="p'+n+'" disabled><option value="">Choose product</option></select></label>' +
+      '</div>' +
+      '<div class="line-nums">' +
+        '<label><span id="plbl'+n+'">Monthly premium ($)</span><input id="m'+n+'" type="number" inputmode="decimal" min="0" step="any" placeholder="0.00"></label>' +
+        '<label><span id="rlbl'+n+'">Rate</span><input id="r'+n+'" type="number" inputmode="decimal" min="0" step="any"></label>' +
+        '<label>Advance months<input id="a'+n+'" type="number" inputmode="numeric" min="0" max="12" step="1"></label>' +
+        '<label id="memwrap'+n+'" hidden>Members on plan<input id="mem'+n+'" type="number" inputmode="numeric" min="1" step="1" value="1"></label>' +
+      '</div>' +
+      '<div class="line-extra"><label>Policy number<input id="pol'+n+'" type="text" maxlength="40"></label><span class="resid" id="rs'+n+'"></span></div>' +
+      '<div class="note" id="note'+n+'" hidden></div>' +
+      '<div class="line-out"><span id="fx'+n+'">Pick a product to see its rate.</span><span>AV <span class="num" id="lav'+n+'">$0.00</span> · advance <strong class="num" id="lc'+n+'">$0.00</strong></span></div>' +
+      '<div><button type="button" class="btn link danger" id="x'+n+'">Remove policy</button></div>';
+    $('lines').appendChild(box);
+    var cs = $('c'+n), ps = $('p'+n);
+    carriers.forEach(function(c){ var o = el('option', null, c); o.value = c; cs.appendChild(o); });
+    cs.onchange = function(){
+      ps.textContent = ''; var o0 = el('option', null, 'Choose product'); o0.value = ''; ps.appendChild(o0);
+      RATES.filter(function(r){ return r.c === cs.value; }).forEach(function(r){ var o = el('option', null, rateLabel(r)); o.value = r.id; ps.appendChild(o); });
+      ps.disabled = !cs.value; ps.value = ''; pick();
+    };
+    function pick(){
+      var r = RATES[ps.value];
+      box.rate = r || null;
+      box.segs = r ? parseRenewals(r.p, r.r2, r.r3, r.r) : null;
+      $('rs'+n).textContent = r ? 'Residual: ' + renewalText(box.segs.segments) : '';
+      if (r) {
+        $('r'+n).value = r.type === '$' ? r.value : cents(r.value * 100);
+        $('a'+n).value = defaultMonths(r);
+        $('rlbl'+n).textContent = r.type !== '$' ? 'Rate (%)' : r.p === 'PMPM' ? 'Rate ($ per member per month)' : 'Rate ($ per month)';
+        $('memwrap'+n).hidden = !(r.type === '$' && r.p === 'PMPM');
+        $('plbl'+n).textContent = r.p === 'One-time' ? 'One-time premium / deposit ($)' : 'Monthly premium ($)';
+        $('a'+n).disabled = r.p === 'One-time';
+        var notes = [];
+        if (r.a == null) notes.push('No advance months on the sheet for this product, so it counts 1 month. Change it if you are paid differently.');
+        if (r.p === 'One-time') notes.push('One-time product: commission is the deposit × rate.');
+        if (box.segs.unused) notes.push('The sheet lists a renewal rate with no years next to it, so that rate is not counted.');
+        if (r.g === 'Medicare Advantage') notes.push('Medicare Advantage pay is not confirmed yet: counted as the $ amount × advance months. Check it against your statement.');
+        else if (!r.r2 && /^(Flat|Flat PM|Yrs 1\+|Y1\+)$/.test(r.p)) notes.push('Not confirmed whether this keeps paying after year 1, so no residual is counted.');
+        $('note'+n).textContent = notes.join(' '); $('note'+n).hidden = !notes.length;
+      } else { $('note'+n).hidden = true; $('memwrap'+n).hidden = true; }
+      update();
+    }
+    ps.onchange = pick;
+    ['m','r','a','mem'].forEach(function(k){ $(k+n).oninput = update; });
+    $('x'+n).onclick = function(){ box.remove(); if (!$('lines').children.length) addLine(); update(); };
+    box.read = function(){
+      var r = box.rate; if (!r) return null;
+      var rateIn = parseFloat($('r'+n).value);
+      var line = { rateType: r.type, rate: r.type === '$' ? rateIn : rateIn / 100, payType: r.p,
+        premium: parseFloat($('m'+n).value), members: r.type === '$' && r.p === 'PMPM' ? parseInt($('mem'+n).value, 10) : 1,
+        months: r.p === 'One-time' ? 0 : parseFloat($('a'+n).value) };
+      return { r: r, line: line, out: calcLine(line), segs: box.segs, policy: $('pol'+n).value.trim() };
+    };
+    box.fx = function(res){
+      $('fx'+n).textContent = res ? res.out.formula : 'Pick a product to see its rate.';
+      $('lav'+n).textContent = fmt(res ? res.out.av : 0); $('lc'+n).textContent = fmt(res ? res.out.commission : 0);
+    };
+    box.pickRate = function(idx){ cs.value = RATES[idx].c; cs.onchange(); ps.value = String(idx); pick(); };
+    box.setVals = function(prem, pol, mem){
+      var m = $('m'+n), po = $('pol'+n);
+      if (prem != null && isFinite(prem)) { m.value = String(prem); flash(m); }
+      if (pol) { po.value = String(pol).slice(0, 40); flash(po); }
+      if (mem && Number(mem) >= 1) $('mem'+n).value = String(Math.round(Number(mem)));
+      update();
+    };
+    update();
+    return box;
+  }
+  function update(){
+    var tc = 0, ta = 0;
+    Array.from($('lines').children).forEach(function(b){ var res = b.read(); b.fx(res); if (res) { tc += res.out.commission; ta += res.out.av; } });
+    $('t-adv').textContent = fmt(cents(tc)); $('t-av').textContent = fmt(cents(ta));
+  }
+  $('add-line').onclick = function(){ addLine(); };
+  function fillClientFields(c){
+    $('a-name').value = c ? c.name || '' : ''; $('a-dob').value = c ? c.dob || '' : ''; $('a-phone').value = c ? c.phone || '' : '';
+    $('a-email').value = c ? c.email || '' : ''; $('a-address').value = c ? c.address || '' : ''; $('a-state').value = c ? c.state || '' : ''; $('a-notes').value = c ? c.notes || '' : '';
+  }
+  function renderExistingOptions(){
+    var sel = $('a-existing'), keep = sel.value;
+    sel.textContent = ''; var o0 = el('option', null, 'New client'); o0.value = ''; sel.appendChild(o0);
+    clients.slice().sort(function(a,b){ return (a.name || '').localeCompare(b.name || ''); }).forEach(function(c){ var o = el('option', null, c.name + (c.dob ? ' (' + niceDate(c.dob) + ')' : '')); o.value = c.id; sel.appendChild(o); });
+    sel.value = clients.some(function(c){ return c.id === keep; }) ? keep : '';
+  }
+  $('a-existing').onchange = function(){ var c = clients.filter(function(x){ return x.id === $('a-existing').value; })[0]; fillClientFields(c || null); };
+  function startAddFor(c){ resetAdd(); renderExistingOptions(); $('a-existing').value = c.id; fillClientFields(c); showTab('add'); $('add-form').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function resetAdd(){
+    $('lines').textContent = ''; fillClientFields(null); $('a-existing').value = '';
+    $('a-sale').value = todayYmd(); $('a-eff').value = ''; $('a-renew').value = ''; $('a-status').value = 'submitted';
+    voiceNotes = []; voicePhoto = null; $('voice-out').hidden = true; $('voice-msg').textContent = ''; $('voice-text').value = '';
+    addLine();
+  }
+  var saving = false;
+  $('add-form').onsubmit = function(ev){
+    ev.preventDefault();
+    if (saving || !dbRef) return;
+    var msg = $('save-msg'); msg.className = 'msg';
+    var name = $('a-name').value.trim(), sale = $('a-sale').value, problem = '';
+    var boxes = Array.from($('lines').children), lines = [];
+    boxes.forEach(function(b, i){
+      var res = b.read();
+      if (!res && !b.rate && boxes.length > 1) return;
+      if (!res) { problem = problem || 'Pick a product for policy ' + (i + 1) + '.'; return; }
+      var l = res.line;
+      if (l.rateType === '$' ? !(l.premium >= 0) : !(l.premium > 0)) problem = problem || 'Enter the premium for ' + res.r.n + '.';
+      if (isNaN(l.rate) || l.rate < 0) problem = problem || 'Enter the rate for ' + res.r.n + '.';
+      if (res.r.p !== 'One-time' && !(l.months >= 0)) problem = problem || 'Enter advance months for ' + res.r.n + '.';
+      lines.push(res);
+    });
+    if (!lines.length) problem = problem || 'Add at least one policy.';
+    if (!sale) problem = 'Pick the sale date.';
+    if (!name) problem = 'Enter the client’s name.';
+    if (problem) { msg.className = 'msg err'; msg.textContent = problem; return; }
+    var client = { name: name, dob: $('a-dob').value || '', phone: $('a-phone').value.trim(), email: $('a-email').value.trim(),
+      address: $('a-address').value.trim(), state: $('a-state').value.trim(), notes: $('a-notes').value.trim() };
+    var existing = $('a-existing').value, status = $('a-status').value;
+    saving = true; $('save').disabled = true; msg.textContent = 'Saving…';
+    var clientP = existing
+      ? setClient(existing, Object.assign({}, clients.filter(function(c){ return c.id === existing; })[0] || {}, client)).then(function(){ return existing; })
+      : dbRef.collection('clients').add(Object.assign({ createdAt: Date.now() }, client)).then(function(ref){ return ref.id; });
+    clientP.then(function(clientId){
+      var chain = Promise.resolve();
+      lines.forEach(function(res){
+        var doc = { clientId: clientId, carrier: res.r.c, grouping: res.r.g, product: res.r.n, states: res.r.s, payYears: res.r.p,
+          sheetRate: res.r.r, sheet: res.r.src, sheetRef: res.r.ref, rateType: res.line.rateType, rate: res.line.rate, months: res.line.months,
+          members: res.line.members, premium: res.line.premium, policyNumber: res.policy, renewals: res.segs.segments,
+          saleDate: sale, effDate: $('a-eff').value || '', renewalDate: $('a-renew').value || '',
+          status: status, issuedDate: status === 'issued' ? todayYmd() : '', advancePaidDate: '', advancePaidAmount: null, cancelDate: '', createdAt: Date.now() };
+        chain = chain.then(function(){ return dbRef.collection('policies').add(doc); });
+      });
+      return chain;
+    }).then(function(){
+      msg.textContent = 'Saved ' + lines.length + (lines.length === 1 ? ' policy' : ' policies') + ' for ' + name + '.';
+      resetAdd();
+    }, function(e){
+      msg.className = 'msg err';
+      msg.textContent = e && e.code === 'quota_exceeded' ? 'Storage is full.' : 'Could not save (' + (e && e.code || 'error') + '). Try again.';
+    }).then(function(){ saving = false; $('save').disabled = false; });
+  };
+
+  // ---- Fill it in for me: photo / voice / typing, read by Claude ----
+  var voiceNotes = [], voicePhoto = null, voiceCtl = null, sampleFn = null, CATALOG = null;
+  function flash(e){ e.classList.add('filled'); setTimeout(function(){ e.classList.remove('filled'); }, 2500); }
+  function setField(id, v){ var e = $(id), nv = v == null ? '' : String(v); if (e.value !== nv) { e.value = nv; if (nv) flash(e); } }
+  function validDate(v){ return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(parseYmd(v).getTime()) ? v : ''; }
+  function formSnapshot(){
+    return { client_name: $('a-name').value || null, dob: $('a-dob').value || null, phone: $('a-phone').value || null, email: $('a-email').value || null,
+      address: $('a-address').value || null, state: $('a-state').value || null, sale_date: $('a-sale').value || null, effective_date: $('a-eff').value || null,
+      renewal_date: $('a-renew').value || null,
+      products: Array.from($('lines').children).map(function(b){ var r = b.read(); return r ? { id: r.r.id, product: r.r.c + ' ' + r.r.n + (r.r.s ? ' (' + r.r.s + ')' : ''), premium: r.line.premium, policy_number: r.policy || null } : null; }).filter(Boolean) };
+  }
+  function voicePrompt(){
+    if (!CATALOG) CATALOG = RATES.map(function(r){ return [r.id, r.c, r.g, r.n, r.s || 'USA', r.p, rateShown(r)].join(' | '); }).join('\n');
+    return [
+      'You fill in an insurance agent’s form for a client and the policies they sold, from a photo of the handwritten client sheet and/or what the agent said or typed.',
+      'If a photo is attached it is the client intake sheet: "Today\'s Date" is the sale date, "Effective Date" is the effective date, the address line gives the address and state,',
+      'and each product is usually one handwritten line like "HPG 2000 - 95.84 - 451502770" (product, monthly premium, policy number). A circled number is usually the',
+      'total monthly premium: check the products add up to it and say so in "check" if they do not.',
+      'NEVER copy Social Security numbers, bank names, routing or account numbers, card numbers or security answers into any field.',
+      'Spoken text came from phone dictation: expect misheard words and numbers said as words ("seventy six seventy five" = 76.75).',
+      'Shorthand: "HPG" or "health guard" = HealthProtectorGuard, "acc pro" = Accident Pro, "CG" or "critical guard" = CriticalGuard, "dental wise" = DentalWise,',
+      '"MHL" or "Manhattan" = Manhattan Life, "America" = Americo, "UHC", "United", "UHOne" or "Golden Rule" = UHOne/Goldenrule.',
+      'Today is ' + todayYmd() + '. Turn relative dates into YYYY-MM-DD.',
+      '',
+      'AGENT NOTES, oldest first (later notes correct earlier ones; "photo uploaded" refers to the attached image):',
+      voiceNotes.map(function(n, i){ return (i + 1) + '. ' + n; }).join('\n'),
+      '',
+      'WHAT THE FORM SHOWS NOW (the agent may have fixed things by hand; keep these unless a note changes them):',
+      JSON.stringify(formSnapshot()),
+      '',
+      'PRODUCT CATALOG (id | carrier | product group | product | states | pay years | rate). Pick each product by its id; never invent one.',
+      'If rows differ by state use the client\'s state, else the USA row. If they differ by age band use the client\'s age on the sale date.',
+      'CriticalGuard is "25k Plus" unless the agent says under 25k. If you cannot tell which product it is, use id null and explain in "check".',
+      CATALOG,
+      '',
+      'Reply with ONLY one JSON object, no other text, in exactly this shape (null for anything not given):',
+      '{"client_name":string|null,"dob":"YYYY-MM-DD"|null,"phone":string|null,"email":string|null,"address":string|null,"state":string|null,',
+      ' "sale_date":"YYYY-MM-DD"|null,"effective_date":"YYYY-MM-DD"|null,"renewal_date":"YYYY-MM-DD"|null,',
+      ' "products":[{"id":number|null,"said":"the words used for this product","premium":number|null,"policy_number":string|null,"members":number|null}],',
+      ' "check":["short plain sentence about anything misheard, guessed or missing to double-check"]}',
+      'Premiums are monthly dollars. Copy policy numbers digit for digit. Keep every product the form already has unless a note removes it.'
+    ].join('\n');
+  }
+  function applyFill(d){
+    if (!d || typeof d !== 'object' || !Array.isArray(d.products)) throw { code: 'bad_shape' };
+    var problems = [];
+    setField('a-name', d.client_name ? String(d.client_name).slice(0, 80) : $('a-name').value);
+    setField('a-dob', validDate(d.dob) || $('a-dob').value);
+    setField('a-phone', d.phone ? String(d.phone).slice(0, 30) : $('a-phone').value);
+    setField('a-email', d.email ? String(d.email).slice(0, 120) : $('a-email').value);
+    setField('a-address', d.address ? String(d.address).slice(0, 160) : $('a-address').value);
+    setField('a-state', d.state ? String(d.state).slice(0, 20) : $('a-state').value);
+    setField('a-sale', validDate(d.sale_date) || $('a-sale').value);
+    setField('a-eff', validDate(d.effective_date) || $('a-eff').value);
+    setField('a-renew', validDate(d.renewal_date) || $('a-renew').value);
+    // match an existing client by name (and date of birth when both have one)
+    var nm = $('a-name').value.trim().toLowerCase(), dob = $('a-dob').value;
+    var match = clients.filter(function(c){ return (c.name || '').trim().toLowerCase() === nm && (!dob || !c.dob || c.dob === dob); })[0];
+    if (match && !$('a-existing').value) { $('a-existing').value = match.id; problems.push('Matched the existing client ' + match.name + '; these policies will be added to them.'); }
+    $('lines').textContent = '';
+    var filled = [];
+    d.products.forEach(function(p){
+      var id = p && p.id != null ? Number(p.id) : NaN, r = RATES[id];
+      if (!r || String(id) !== String(p.id).trim()) { problems.push('Could not match "' + (p && p.said || 'a product') + '" to the commission sheet. Pick it by hand.'); return; }
+      var box = addLine(); box.pickRate(id);
+      var prem = p.premium == null ? null : Number(p.premium);
+      if (prem == null || !isFinite(prem)) problems.push('No premium for ' + r.c + ' ' + r.n + '.');
+      box.setVals(prem, p.policy_number, p.members);
+      filled.push(r.c + ' · ' + r.n + (r.s && r.s !== 'USA' ? ' (' + r.s + ')' : '') + ' — ' + rateShown(r) + (prem != null && isFinite(prem) ? ', $' + prem.toFixed(2) + '/mo' : ''));
+    });
+    if (!$('lines').children.length) addLine();
+    update();
+    var checks = (Array.isArray(d.check) ? d.check : []).map(String).filter(Boolean).concat(problems);
+    var out = $('voice-out'); out.textContent = ''; out.hidden = false;
+    out.appendChild(el('div', 'ok', 'Filled in ' + filled.length + (filled.length === 1 ? ' policy' : ' policies') + (d.client_name ? ' for ' + d.client_name : '') + '. Check the highlighted boxes, then tap Save.'));
+    if (filled.length) { var ul = el('ul'); filled.forEach(function(t){ ul.appendChild(el('li', null, t)); }); out.appendChild(ul); }
+    if (checks.length) { out.appendChild(el('div', 'check', 'Double-check:')); var ul2 = el('ul', 'check'); checks.slice(0, 12).forEach(function(t){ ul2.appendChild(el('li', null, t)); }); out.appendChild(ul2); }
+  }
+  var FILL_ERRORS = { not_granted: 'This needs permission to use Claude. Reload and allow it.', sampling_disabled: 'Claude is not available on this account.',
+    rate_limited: 'Too many requests right now. Wait a minute and try again.', session_expired: 'Sign in to claude.ai again, then try again.',
+    invalid_json: 'Claude’s answer could not be read. Try again.', refused: 'Claude would not process that. Reword it and try again.',
+    bad_shape: 'Claude’s answer was incomplete. Try again.', image_rejected: 'That photo could not be read. Try a clearer JPEG or PNG.', images_unavailable: 'Photos are not available here.' };
+  function runFill(note, waiting){
+    var msg = $('voice-msg'); msg.className = 'msg';
+    if (!sampleFn) { msg.className = 'msg err'; msg.textContent = 'This only works on the tracker website.'; return; }
+    voiceNotes.push(note); voiceCtl = new AbortController();
+    $('voice-go').disabled = true; $('photo-in').disabled = true; $('voice-stop').hidden = false; msg.textContent = waiting;
+    var opts = { signal: voiceCtl.signal, cache: false, modelTier: 'default' };
+    if (voicePhoto) opts.images = [voicePhoto];
+    sampleFn.json(voicePrompt(), opts).then(function(d){ applyFill(d); $('voice-text').value = ''; msg.textContent = 'Done. Check the form below.'; },
+      function(e){ voiceNotes.pop(); if (e && e.code === 'cancelled') { msg.textContent = 'Stopped.'; return; } msg.className = 'msg err'; msg.textContent = FILL_ERRORS[e && e.code] || 'Something went wrong. Try again.'; })
+      .then(function(){ $('voice-go').disabled = false; $('photo-in').disabled = false; $('voice-stop').hidden = true; voiceCtl = null; });
+  }
+  $('voice-go').onclick = function(){ var t = $('voice-text').value.trim(); if (!t) { $('voice-msg').className = 'msg err'; $('voice-msg').textContent = 'Say or type it in the box first.'; return; } runFill(t, 'Reading what you said… up to a minute.'); };
+  $('photo-in').onchange = function(){ var f = this.files && this.files[0]; this.value = ''; if (!f) return; voicePhoto = f; var t = $('voice-text').value.trim(); runFill('(Photo of the client sheet uploaded.)' + (t ? ' ' + t : ''), 'Reading the photo… up to a minute.'); };
+  $('voice-stop').onclick = function(){ if (voiceCtl) voiceCtl.abort(); };
+  $('voice-clear').onclick = function(){ if (voiceCtl) voiceCtl.abort(); resetAdd(); };
+  (function(){
+    var c = window.claude; if (!c || typeof c.use !== 'function') return;
+    c.use('sample').then(function(fn){
+      if (!fn || typeof fn.json !== 'function') return;
+      sampleFn = fn; $('voice').hidden = false;
+      (fn.limits ? fn.limits() : Promise.reject()).then(function(l){ $('photo-row').hidden = !(l && l.images); }, function(){});
+    }, function(){});
+  })();
+
+  // ---- Tabs ----
+  var TABS = ['expect', 'resid', 'clients', 'add'];
+  function showTab(name){
+    if (TABS.indexOf(name) < 0) name = 'expect';
+    TABS.forEach(function(t){ $('page-' + t).hidden = t !== name; $('tab-' + t).setAttribute('aria-selected', t === name ? 'true' : 'false'); });
+    try { localStorage.setItem('payTab', name); } catch(e){}
+  }
+  TABS.forEach(function(t){ $('tab-' + t).onclick = function(){ showTab(t); }; });
+
+  function renderAll(){ renderExpected(); renderResiduals(); renderClients(); renderExistingOptions(); savedStatus(); }
+  var start = 'expect';
+  try { var st = localStorage.getItem('payTab'); if (TABS.indexOf(st) >= 0) start = st; } catch(e){}
+  showTab(start);
+  resetAdd();
+  renderAll();
+  connect();
+})();
+</script>
