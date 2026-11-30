@@ -114,9 +114,9 @@ header h1{overflow-wrap:anywhere}
 
     <section class="panel">
       <h2>Upcoming checks</h2>
-      <p class="hint">Each week (Monday to Sunday) has its own check, paid the Tuesday two weeks after that week. Advances show here until you mark them paid; payouts after the advance and residuals assume the client keeps paying.</p>
+      <p class="hint">Each week (Monday to Sunday) has its own check, paid the Tuesday two weeks after that week. Advances show here until you mark them paid. Residuals start after the advance is paid back and assume the client keeps paying.</p>
       <div class="tablewrap"><table>
-        <thead><tr><th>Check (Tuesday)</th><th>For the week of</th><th class="r">Advances</th><th class="r">After-advance payouts</th><th class="r">Residuals</th><th class="r">Charge-backs</th><th class="r">Total</th></tr></thead>
+        <thead><tr><th>Check (Tuesday)</th><th>For the week of</th><th class="r">Advances</th><th class="r">Residuals</th><th class="r">Charge-backs</th><th class="r">Total</th></tr></thead>
         <tbody id="checks-body"></tbody>
       </table></div>
       <p class="empty" id="checks-empty">No checks coming yet.</p>
@@ -127,9 +127,9 @@ header h1{overflow-wrap:anywhere}
   <section class="page" id="page-resid" role="tabpanel" aria-labelledby="tab-resid" hidden>
     <section class="panel">
       <h2>Residuals by policy</h2>
-      <p class="hint">What each issued policy pays you after its first year, from the renewal date on, as long as the client keeps paying. Each month's residual is on the check for the week that premium is paid.</p>
+      <p class="hint">Residuals start right after the advance, at the sheet's 2nd rate: with a 9-month advance, premium 10 is your first residual (6-month advance: premium 7). They keep paying for the years the sheet lists, as long as the client keeps paying. No 2nd rate on the sheet means the advance is all you get. Each residual is on the check for the week that premium is paid.</p>
       <div class="tablewrap"><table>
-        <thead><tr><th>Client · policy</th><th>Residual rate (sheet)</th><th class="r">Per month</th><th>First residual check</th><th>Status</th></tr></thead>
+        <thead><tr><th>Client · policy</th><th>Residual rate (sheet)</th><th class="r">Per month</th><th>Residuals start</th><th>Status</th></tr></thead>
         <tbody id="resid-body"></tbody>
       </table></div>
       <p class="empty" id="resid-empty">No residuals yet. Issued policies show here.</p>
@@ -370,7 +370,11 @@ var RATES = /*RATES*/;
     return checkDate(base);
   }
   // Everything a policy is expected to pay, as cash events on checks.
-  // kinds: adv (advance, only until marked paid), out (after-advance payouts), res (residuals), cb (charge-back)
+  // kinds: adv (advance, only until marked paid), res (residuals), cb (charge-back).
+  // Residuals start right after the advance, at the sheet's 2nd rate (the 1st rate only builds the advance).
+  // Example: HealthProtectorGuard 17.5% / 6%, 6-month advance: premiums 1-6 pay the advance back, premium 7 on pays 6%.
+  // The sheet's years still decide when it stops ("2-10" = through year 10; "2+" = while active).
+  // No 2nd rate on the sheet = advance only. PMPM plans (no advance on the sheet) pay their rate every month.
   function polEvents(p, horizon){
     var out = [];
     if (p.status !== 'issued' && p.status !== 'cancelled') return out;
@@ -383,11 +387,19 @@ var RATES = /*RATES*/;
         if (!paid && !cancel) out.push({ kind: 'adv', date: advanceCheck(p), amt: e.advancePaid });
         else if (!paid && cancel) { /* advance never paid and the policy cancelled: nothing expected */ }
       }
-      if (e.earnedPaid) out.push({ kind: 'out', date: e.payDate, amt: e.earnedPaid });
       if (e.chargeback && paid) out.push({ kind: 'cb', date: e.payDate, amt: e.chargeback });
     });
-    var segs = p.renewals || [];
-    if (segs.length && p.payYears !== 'One-time') {
+    var segs = p.renewals || [], renew = renewalOf(p), stop = monthIndex(horizon), pmpm = /PMPM/i.test(p.payYears || '');
+    if (res.monthly) {
+      var y2 = segs.filter(function(s){ return 2 >= s.from && (s.to == null || 2 <= s.to); })[0];
+      for (var k = res.advanceMonths + 1; k <= 1200; k++) {
+        var d = addMonths(eff, k - 1);
+        if (monthIndex(d) > stop || (cancel && d >= cancel) || (!pmpm && d >= renew)) break;
+        var amt = pmpm ? res.monthly : y2 ? (y2.rateType === '$' ? y2.rate * (Number(p.members) || 1) : (Number(p.premium) || 0) * y2.rate) : 0;
+        if (amt > 0) out.push({ kind: 'res', date: checkDate(d), amt: cents(amt), year: 1 + Math.floor((k - 1) / 12), premiumNo: k });
+      }
+    }
+    if (!pmpm && segs.length && p.payYears !== 'One-time') {
       residualSchedule({ premium: p.premium, members: p.members, payType: p.payYears }, segs, renewalOf(p), horizon, cancel).forEach(function(e){
         out.push({ kind: 'res', date: e.payDate, amt: e.residual, year: e.year });
       });
@@ -476,16 +488,16 @@ var RATES = /*RATES*/;
     // overdue advances are counted on the next check
     Object.keys(checks).forEach(function(d){ if (d < nd && checks[d].adv) { var n = checks[nd] || (checks[nd] = { adv:0, out:0, res:0, cb:0 }); n.adv += checks[d].adv; checks[d].adv = 0; } });
     var nx = checks[nd];
-    $('x-next').textContent = fmt(nx ? cents(nx.adv + nx.out + nx.res + nx.cb) : 0);
+    $('x-next').textContent = fmt(nx ? cents(nx.adv + nx.res + nx.cb) : 0);
     $('x-next-date').textContent = 'Tue ' + niceDate(nd) + ' · week of ' + niceDate(addDays(nd, -15)) + ' – ' + niceDate(addDays(nd, -9));
     var body = $('checks-body'); body.textContent = '';
-    var keys = Object.keys(checks).filter(function(d){ var c = checks[d]; return d >= nd && cents(c.adv + c.out + c.res) + cents(c.cb) !== 0; }).sort().slice(0, 26);
+    var keys = Object.keys(checks).filter(function(d){ var c = checks[d]; return d >= nd && cents(c.adv + c.res) + cents(c.cb) !== 0; }).sort().slice(0, 26);
     $('checks-empty').hidden = keys.length > 0;
     keys.forEach(function(d){
       var c = checks[d], tr = el('tr'); if (d === nd) tr.className = 'now';
       tr.appendChild(el('td', null, 'Tue ' + niceDate(d) + (d === nd ? ' (next)' : '')));
       tr.appendChild(el('td', null, niceDate(addDays(d, -15)) + ' – ' + niceDate(addDays(d, -9))));
-      [c.adv, c.out, c.res, c.cb, c.adv + c.out + c.res + c.cb].forEach(function(v){ tr.appendChild(el('td', 'r num' + (cents(v) === 0 ? ' zero' : ''), fmt(cents(v)))); });
+      [c.adv, c.res, c.cb, c.adv + c.res + c.cb].forEach(function(v){ tr.appendChild(el('td', 'r num' + (cents(v) === 0 ? ' zero' : ''), fmt(cents(v)))); });
       body.appendChild(tr);
     });
     // residuals per month right now: the current month's residual checks
@@ -497,7 +509,10 @@ var RATES = /*RATES*/;
 
   // ---- Residuals tab ----
   function renderResiduals(){
-    var today = todayYmd(), horizon = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 25, 0));
+    // Count premiums one month past the last month shown: a premium paid late in a month is on next month's
+    // check, so without this the last month would only hold part of its checks.
+    var today = todayYmd(), horizon = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 26, 0));
+    var lastShown = monthIndex(today) + 24;
     var body = $('resid-body'); body.textContent = '';
     var months = {}, rows = 0;
     policies.slice().sort(function(a,b){ return polTitle(a).localeCompare(polTitle(b)); }).forEach(function(p){
@@ -511,16 +526,29 @@ var RATES = /*RATES*/;
       rows++;
       var tr = el('tr');
       tr.appendChild(el('td', null, polTitle(p)));
-      tr.appendChild(el('td', null, renewalText(segs)));
+      var calc = polCalc(p);
+      var pm = /PMPM/i.test(p.payYears || '');
+      var rateTxt = pm ? '$' + Number(p.rate).toFixed(2) + ' PMPM, every month while active'
+        : !calc.monthly ? 'One-time: no residual'
+        : segs.length ? renewalText(segs) + ' · starts after the ' + calc.advanceMonths + '-mo advance'
+        : 'Advance only: no 2nd rate on the sheet';
+      tr.appendChild(el('td', null, rateTxt));
       var first = ev[0];
-      tr.appendChild(el('td', 'r num', first ? fmt(first.amt) : fmt(0)));
-      tr.appendChild(el('td', null, first ? 'Tue ' + niceDate(first.date) + ' (renews ' + niceDate(renewalOf(p)) + ')' : (segs.length ? (p.status === 'cancelled' ? 'Cancelled' : 'After ' + niceDate(horizon)) : 'No residual on the sheet')));
+      var amtTd = el('td', 'r num', first ? fmt(first.amt) : fmt(0));
+      var change = ev.filter(function(e){ return cents(e.amt) !== cents(first.amt); })[0];
+      if (change) { amtTd.appendChild(el('div', 'sub', fmt(change.amt) + ' from yr ' + change.year)); }
+      tr.appendChild(amtTd);
+      var startTxt;
+      if (first) startTxt = 'Tue ' + niceDate(first.date) + (first.premiumNo ? ' (premium ' + first.premiumNo + ', right after the advance)' : ' (renews ' + niceDate(renewalOf(p)) + ')');
+      else if (p.status === 'cancelled') startTxt = 'Cancelled before residuals';
+      else startTxt = !calc.monthly ? 'No residual (one-time)' : (segs.length || pm) ? 'After ' + niceDate(horizon) : 'None: advance only';
+      tr.appendChild(el('td', null, startTxt));
       var st = el('td'); st.appendChild(statusPill(p)); tr.appendChild(st);
       body.appendChild(tr);
     });
     $('resid-empty').hidden = rows > 0;
     var mb = $('resmonth-body'); mb.textContent = '';
-    var keys = Object.keys(months).map(Number).sort(function(a,b){ return a-b; });
+    var keys = Object.keys(months).map(Number).filter(function(k){ return k <= lastShown; }).sort(function(a,b){ return a-b; });
     $('resmonth-empty').hidden = keys.length > 0;
     keys.forEach(function(k){
       var tr = el('tr'); if (k === monthIndex(today)) tr.className = 'now';
