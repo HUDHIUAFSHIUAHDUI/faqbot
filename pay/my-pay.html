@@ -122,6 +122,15 @@ tr.detail td{color:var(--muted);font-size:12.5px;padding-top:0;border-bottom-sty
 .pol-facts b{color:var(--ink);font-weight:500}
 .edit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .hint{font-size:12.5px;color:var(--muted);margin:0}
+.todo{display:grid;gap:10px}
+.todo-card{border:1px solid var(--line);border-radius:9px;padding:12px;display:grid;gap:8px;background:rgba(0,0,0,.3)}
+.todo-title{font-weight:600}
+.todo-facts{font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 14px}
+.todo-facts b{color:var(--ink);font-weight:500}
+.todo-form{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.todo-form label{flex:1 1 150px}
+.todo-form input{width:100%;box-sizing:border-box}
+.todo-form .btn{flex:1 1 150px;padding:10px 14px}
 .combo{position:relative;display:grid;gap:4px}
 .combo-list{position:absolute;left:0;right:0;top:100%;z-index:20;margin-top:4px;max-height:300px;overflow-y:auto;background:#121110;border:1px solid var(--accent);border-radius:8px;box-shadow:0 12px 28px rgba(0,0,0,.6)}
 .combo-item{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);padding:8px 10px;font:14px var(--body);cursor:pointer}
@@ -184,20 +193,14 @@ header h1{overflow-wrap:anywhere}
     <section class="panel">
       <h2>Advances to collect</h2>
       <p class="hint">Issued policies whose advance you haven't marked paid. When the money comes in, enter the amount and tap Got paid.</p>
-      <div class="tablewrap"><table>
-        <thead><tr><th>Client · policy</th><th class="r">Advance</th><th>Expected check</th><th>Got paid</th></tr></thead>
-        <tbody id="toget-body"></tbody>
-      </table></div>
+      <div class="todo" id="toget-body"></div>
       <p class="empty" id="toget-empty">No advances waiting. Mark a policy Issued to start expecting its advance.</p>
     </section>
 
     <section class="panel">
       <h2>Waiting to be issued</h2>
-      <p class="hint">Nothing is expected from these until you mark them Issued.</p>
-      <div class="tablewrap"><table>
-        <thead><tr><th>Client · policy</th><th class="r">Advance once issued</th><th>Effective</th><th>Issue date (asked when you tap Issued)</th></tr></thead>
-        <tbody id="pending-body"></tbody>
-      </table></div>
+      <p class="hint">Nothing is expected from these until you mark them Issued. When one issues, enter its issue date and tap Mark issued.</p>
+      <div class="todo" id="pending-body"></div>
       <p class="empty" id="pending-empty">No policies waiting to be issued.</p>
     </section>
 
@@ -697,10 +700,18 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   function dateInput(val){ var i = el('input'); i.type = 'date'; i.value = val || todayYmd(); return i; }
   // Marking a policy Issued always asks for the issue date (it decides which month its AV counts in).
   // The box starts empty; the button will not mark it until a date is entered.
+  function todoCard(p, facts){
+    var card = el('div', 'todo-card');
+    card.appendChild(el('div', 'todo-title', polTitle(p)));
+    var f = el('div', 'todo-facts');
+    facts.forEach(function(x){ var sp = el('span'); sp.appendChild(document.createTextNode(x[0] + ' ')); var b = el('b', null, x[1]); sp.appendChild(b); if (x[2]) { sp.appendChild(document.createTextNode(' ')); sp.appendChild(x[2]); } f.appendChild(sp); });
+    card.appendChild(f);
+    return card;
+  }
   function issueControl(p, box){
-    var lbl = el('label', 'hint', 'Issue date'), di = el('input'); di.type = 'date'; di.value = ''; di.setAttribute('aria-label', 'Issue date'); di.max = todayYmd();
+    var lbl = el('label', null, 'Issue date'), di = el('input'); di.type = 'date'; di.value = ''; di.setAttribute('aria-label', 'Issue date'); di.max = todayYmd();
     lbl.appendChild(di);
-    var b = el('button', 'btn small primary', 'Issued'); b.type = 'button';
+    var b = el('button', 'btn small primary', 'Mark issued'); b.type = 'button';
     var warn = el('span', 'msg err', '');
     b.onclick = function(){
       if (!di.value) { warn.textContent = 'What date was it issued? Enter the issue date first.'; di.focus(); flash(di); return; }
@@ -716,13 +727,9 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       var res = polCalc(p);
       if (p.status === 'submitted') {
         pend += res.commission; pendN++;
-        var tr = el('tr');
-        tr.appendChild(el('td', null, polTitle(p)));
-        tr.appendChild(el('td', 'r num', fmt(res.commission)));
-        tr.appendChild(el('td', null, niceDate(effOf(p))));
-        var td = el('td'), box = el('div', 'acts');
-        issueControl(p, box); td.appendChild(box); tr.appendChild(td);
-        pb.appendChild(tr);
+        var card = todoCard(p, [['Advance once issued', fmt(res.commission)], ['AV', fmt(res.av)], ['Sold', niceDate(p.saleDate)], ['Effective', niceDate(effOf(p))]]);
+        var form = el('div', 'todo-form'); issueControl(p, form); card.appendChild(form);
+        pb.appendChild(card);
         return;
       }
       polEvents(p, horizon).forEach(function(e){
@@ -732,22 +739,18 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       if (p.status === 'issued' && !p.advancePaidDate && res.commission > 0) {
         toget += res.commission; togetN++;
         var exp = advanceCheck(p), late = exp < today;
-        var tr2 = el('tr');
-        tr2.appendChild(el('td', null, polTitle(p)));
-        tr2.appendChild(el('td', 'r num', fmt(res.commission)));
-        var tdx = el('td'); tdx.appendChild(document.createTextNode('Tue ' + niceDate(exp) + ' '));
-        if (late) tdx.appendChild(el('span', 'status late', 'Late'));
-        tr2.appendChild(tdx);
-        var td2 = el('td'), box2 = el('div', 'acts'), d2 = dateInput(today), amt = el('input', 'amt');
+        var card2 = todoCard(p, [['Advance', fmt(res.commission)], ['Issued', niceDate(p.issuedDate)], ['Expected check', 'Tue ' + niceDate(exp), late ? el('span', 'status late', 'Late') : null]]);
+        var box2 = el('div', 'todo-form'), d2 = dateInput(today), amt = el('input', 'amt');
         amt.type = 'number'; amt.step = 'any'; amt.min = '0'; amt.value = cents(res.commission).toFixed(2); amt.setAttribute('aria-label', 'Amount paid');
+        var l1 = el('label', null, 'Date paid'); l1.appendChild(d2); var l2 = el('label', null, 'Amount paid'); l2.appendChild(amt);
         var b2 = el('button', 'btn small primary', 'Got paid'); b2.type = 'button';
         b2.onclick = function(){
           var v = parseFloat(amt.value);
           if (!(v >= 0)) { amt.focus(); return; }
           b2.disabled = true; setPolicy(p.id, { advancePaidDate: d2.value || today, advancePaidAmount: cents(v) }).catch(failMsg);
         };
-        box2.appendChild(d2); box2.appendChild(amt); box2.appendChild(b2); td2.appendChild(box2); tr2.appendChild(td2);
-        tb.appendChild(tr2);
+        box2.appendChild(l1); box2.appendChild(l2); box2.appendChild(b2); card2.appendChild(box2);
+        tb.appendChild(card2);
       }
     });
     $('toget-empty').hidden = togetN > 0; $('pending-empty').hidden = pendN > 0;
