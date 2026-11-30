@@ -514,7 +514,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   function rateLabel(r){ var parts = [r.n]; if (r.s) parts.push(r.s); parts.push(r.g); return parts.join(' · ') + '  —  ' + rateShown(r); }
 
   // ---- Storage: the owner's claude.ai account only ----
-  var TRACKER_URL = 'the tracker link Claude gave you';
+  var TRACKER_URL = 'https://claude.ai/artifact/AG67wwke8qBRZQYbgr49p5';
   var clients = [], policies = [], dbRef = null, ready = { c:false, p:false };
   function banner(text){ var b = $('banner'); b.textContent = text; b.hidden = !text; }
   function savedStatus(){
