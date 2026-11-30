@@ -72,6 +72,20 @@ header h1{overflow-wrap:anywhere}
     </section>
 
     <section class="panel">
+      <div class="page-head">
+        <h2>Issued AV by month</h2>
+        <span class="hint">This month: <b class="num" id="iav-now" style="color:var(--accent);font-size:15px">$0.00</b></span>
+      </div>
+      <p class="hint">AV (monthly premium × 12) of the policies you marked Issued, counted in the month of the Issued date. Cancelled policies still count in the month they were issued; the last column leaves them out.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Month</th><th class="r">Issued AV</th><th class="r">Policies issued</th><th class="r">Advance on them</th><th class="r">Still active AV</th></tr></thead>
+        <tbody id="iav-body"></tbody>
+      </table></div>
+      <p class="empty" id="iav-empty">No issued policies yet. Mark a policy Issued and its AV shows here in that month.</p>
+      <p class="hint" id="iav-pending"></p>
+    </section>
+
+    <section class="panel">
       <h2>Advances to collect</h2>
       <p class="hint">Issued policies whose advance you haven't marked paid. When the money comes in, enter the amount and tap Got paid.</p>
       <div class="tablewrap"><table>
@@ -931,7 +945,36 @@ var RATES = /*RATES*/;
   }
   TABS.forEach(function(t){ $('tab-' + t).onclick = function(){ showTab(t); }; });
 
-  function renderAll(){ renderExpected(); renderResiduals(); renderClients(); renderDeleted(); renderExistingOptions(); savedStatus(); dailyBackup(); }
+  // Issued AV by month: every policy with an Issued date (deleted ones left out), grouped by that month.
+  function renderIssuedAV(){
+    var months = {}, nowIdx = monthIndex(todayYmd()), pendAV = 0, pendN = 0;
+    policies.forEach(function(p){
+      var res = polCalc(p);
+      if (p.status === 'submitted') { pendAV += res.av; pendN++; return; }
+      if (!p.issuedDate) return;
+      var mi = monthIndex(p.issuedDate), m = months[mi] || (months[mi] = { av:0, n:0, adv:0, active:0 });
+      m.av += res.av; m.n++; m.adv += res.commission;
+      if (p.status !== 'cancelled') m.active += res.av;
+    });
+    var keys = Object.keys(months).map(Number), body = $('iav-body'); body.textContent = '';
+    $('iav-empty').hidden = keys.length > 0;
+    if (keys.length) {
+      // every month from the first issued policy through this month, newest first, empty months included
+      var first = Math.min.apply(null, keys), last = Math.max(nowIdx, Math.max.apply(null, keys));
+      for (var k = last; k >= first; k--) {
+        var m = months[k] || { av:0, n:0, adv:0, active:0 }, tr = el('tr'); if (k === nowIdx) tr.className = 'now';
+        tr.appendChild(el('td', null, monthName(k) + (k === nowIdx ? ' (this month)' : '')));
+        tr.appendChild(el('td', 'r num' + (m.av ? '' : ' zero'), fmt(cents(m.av))));
+        tr.appendChild(el('td', 'r num' + (m.n ? '' : ' zero'), String(m.n)));
+        tr.appendChild(el('td', 'r num' + (m.adv ? '' : ' zero'), fmt(cents(m.adv))));
+        tr.appendChild(el('td', 'r num' + (m.active ? '' : ' zero'), fmt(cents(m.active))));
+        body.appendChild(tr);
+      }
+    }
+    $('iav-now').textContent = fmt(cents((months[nowIdx] || { av:0 }).av));
+    $('iav-pending').textContent = pendN ? 'Not counted yet: ' + pendN + (pendN === 1 ? ' policy' : ' policies') + ' still Submitted, ' + fmt(cents(pendAV)) + ' AV.' : '';
+  }
+  function renderAll(){ renderIssuedAV(); renderExpected(); renderResiduals(); renderClients(); renderDeleted(); renderExistingOptions(); savedStatus(); dailyBackup(); }
   var start = 'expect';
   try { var st = localStorage.getItem('payTab'); if (TABS.indexOf(st) >= 0) start = st; } catch(e){}
   showTab(start);
