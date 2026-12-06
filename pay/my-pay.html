@@ -320,7 +320,7 @@ header h1{overflow-wrap:anywhere}
   </section>
 
   <section class="rules">
-    <p><b>How this works.</b> Commission rates come from the OE 2026 Meda commission schedule (your Associate rate). A policy's advance = monthly premium × 12 × rate × advance months ÷ 12 (flat-dollar plans: the $ amount × advance months). Nothing is expected until you mark a policy Issued; then the advance is expected on the check for the week of the effective date, or the week you marked it issued if that is later. The first premiums (6 or 9, whatever the advance is) pay the advance back; each premium after that is paid to you on the check for its week, through the end of year 1. Residuals use the sheet's 2nd and 3rd rate columns for the years listed, from the renewal date on. If a client stops paying, mark the policy Cancelled with the first missed premium: nothing more is expected, and if you were already paid the advance, the part not yet paid back shows as a charge-back on that week's check.</p>
+    <p><b>How this works.</b> Commission rates come from the OE 2026 Meda commission schedule (your Associate rate). A policy's advance = monthly premium × 12 × rate × advance months ÷ 12 (flat-dollar plans: the $ amount × advance months). Nothing is expected until you mark a policy Issued; then the advance is expected on the check for the week of the effective date, or the week you marked it issued if that is later. The first premiums (6 or 9, whatever the advance is) pay the advance back; each premium after that pays your residual on the check for its week. Residuals start right after the advance at the sheet's 2nd rate (3rd rate for the later years listed). "Flat" products have no advance: they pay the same amount every month while the policy is active. If a client stops paying, mark the policy Cancelled with the first missed premium: nothing more is expected, and if you were already paid the advance, the part not yet paid back shows as a charge-back on that week's check.</p>
     <p><b>Your records are safe.</b> Everything is saved to your claude.ai account, never just this browser. Deleting only moves a policy to Recently deleted. Every change is recorded with what it was before, and once a day a full copy of all your clients and policies is saved in your account (the last 30 days are kept), so Claude can put anything back if you ask.</p>
   </section>
 </div>
@@ -661,7 +661,9 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   }
 
   // ---- Policy math ----
-  function polCalc(p){ return calcLine({ rateType: p.rateType, rate: p.rate, payType: p.payYears, premium: p.premium, members: p.members, months: p.months }); }
+  // "Flat" / "Flat PM" on the sheet = no advance: it pays the same amount every month while the policy is active.
+  function isFlat(payYears){ return /^\s*flat/i.test(payYears || ''); }
+  function polCalc(p){ return calcLine({ rateType: p.rateType, rate: p.rate, payType: p.payYears, premium: p.premium, members: p.members, months: isFlat(p.payYears) ? 0 : p.months }); }
   function effOf(p){ return p.effDate || p.saleDate; }
   // Whole days from a YYYY-MM-DD date to today (negative if it is in the future).
   function daysSince(d){ if (!d) return 0; var a = d.split('-'), t = new Date(); return Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(+a[0], +a[1]-1, +a[2])) / 864e5); }
@@ -691,13 +693,15 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       }
       if (e.chargeback && paid) out.push({ kind: 'cb', date: e.payDate, amt: e.chargeback });
     });
-    var segs = p.renewals || [], renew = renewalOf(p), stop = monthIndex(horizon), pmpm = /PMPM/i.test(p.payYears || '');
+    var segs = p.renewals || [], renew = renewalOf(p), stop = monthIndex(horizon), pmpm = /PMPM/i.test(p.payYears || ''), flat = isFlat(p.payYears);
+    // Pays every month at its own rate: PMPM always; Flat until a 2nd rate on the sheet takes over at the renewal date.
+    var everyMonth = pmpm || flat, untilRenewal = !pmpm && !(flat && !segs.length);
     if (res.monthly) {
       var y2 = segs.filter(function(s){ return 2 >= s.from && (s.to == null || 2 <= s.to); })[0];
       for (var k = res.advanceMonths + 1; k <= 1200; k++) {
         var d = addMonths(eff, k - 1);
-        if (monthIndex(d) > stop || (cancel && d >= cancel) || (!pmpm && d >= renew)) break;
-        var amt = pmpm ? res.monthly : y2 ? (y2.rateType === '$' ? y2.rate * (Number(p.members) || 1) : (Number(p.premium) || 0) * y2.rate) : 0;
+        if (monthIndex(d) > stop || (cancel && d >= cancel) || (untilRenewal && d >= renew)) break;
+        var amt = everyMonth ? res.monthly : y2 ? (y2.rateType === '$' ? y2.rate * (Number(p.members) || 1) : (Number(p.premium) || 0) * y2.rate) : 0;
         if (amt > 0) out.push({ kind: 'res', date: checkDate(d), amt: cents(amt), year: 1 + Math.floor((k - 1) / 12), premiumNo: k });
       }
     }
@@ -829,9 +833,11 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       var tr = el('tr');
       tr.appendChild(el('td', null, polTitle(p)));
       var calc = polCalc(p);
-      var pm = /PMPM/i.test(p.payYears || '');
+      var pm = /PMPM/i.test(p.payYears || ''), fl = isFlat(p.payYears);
+      var r1 = p.rateType === '$' ? '$' + Number(p.rate).toFixed(2) + '/mo' : cents(p.rate * 100) + '%';
       var rateTxt = pm ? '$' + Number(p.rate).toFixed(2) + ' PMPM, every month while active'
         : !calc.monthly ? 'One-time: no residual'
+        : fl ? 'Flat: ' + r1 + ' every month' + (segs.length ? ' in year 1, then ' + renewalText(segs) : ' while active') + ' · no advance'
         : segs.length ? renewalText(segs) + ' · starts after the ' + calc.advanceMonths + '-mo advance'
         : 'Advance only: no 2nd rate on the sheet';
       tr.appendChild(el('td', null, rateTxt));
@@ -841,7 +847,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       if (change) { amtTd.appendChild(el('div', 'sub', fmt(change.amt) + ' from yr ' + change.year)); }
       tr.appendChild(amtTd);
       var startTxt;
-      if (first) startTxt = 'Tue ' + niceDate(first.date) + (first.premiumNo ? ' (premium ' + first.premiumNo + ', right after the advance)' : ' (renews ' + niceDate(renewalOf(p)) + ')');
+      if (first) startTxt = 'Tue ' + niceDate(first.date) + (first.premiumNo ? ' (premium ' + first.premiumNo + (calc.advanceMonths ? ', right after the advance)' : ', no advance)') : ' (renews ' + niceDate(renewalOf(p)) + ')');
       else if (p.status === 'cancelled') startTxt = 'Cancelled before residuals';
       else startTxt = !calc.monthly ? 'No residual (one-time)' : (segs.length || pm) ? 'After ' + niceDate(horizon) : 'None: advance only';
       tr.appendChild(el('td', null, startTxt));
@@ -1074,17 +1080,17 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       $('rs'+n).textContent = r ? 'Residual: ' + renewalText(box.segs.segments) : '';
       if (r) {
         $('r'+n).value = r.type === '$' ? r.value : cents(r.value * 100);
-        $('a'+n).value = defaultMonths(r);
+        $('a'+n).value = isFlat(r.p) ? 0 : defaultMonths(r);
         $('rlbl'+n).textContent = r.type !== '$' ? 'Rate (%)' : r.p === 'PMPM' ? 'Rate ($ per member per month)' : 'Rate ($ per month)';
         $('memwrap'+n).hidden = !(r.type === '$' && r.p === 'PMPM');
         $('plbl'+n).textContent = r.p === 'One-time' ? 'One-time premium / deposit ($)' : 'Monthly premium ($)';
-        $('a'+n).disabled = r.p === 'One-time';
+        $('a'+n).disabled = r.p === 'One-time' || isFlat(r.p);
         var notes = [];
-        if (r.a == null) notes.push('No advance months on the sheet for this product, so it counts 1 month. Change it if you are paid differently.');
+        if (isFlat(r.p)) notes.push('Flat: no advance. Pays this every month while the policy is active' + (box.segs.segments.length ? ' (2nd rate from year 2).' : '.'));
+        else if (r.a == null) notes.push('No advance months on the sheet for this product, so it counts 1 month. Change it if you are paid differently.');
         if (r.p === 'One-time') notes.push('One-time product: commission is the deposit × rate.');
         if (box.segs.unused) notes.push('The sheet lists a renewal rate with no years next to it, so that rate is not counted.');
         if (r.g === 'Medicare Advantage') notes.push('Medicare Advantage pay is not confirmed yet: counted as the $ amount × advance months. Check it against your statement.');
-        else if (!r.r2 && /^(Flat|Flat PM|Yrs 1\+|Y1\+)$/.test(r.p)) notes.push('Not confirmed whether this keeps paying after year 1, so no residual is counted.');
         $('note'+n).textContent = notes.join(' '); $('note'+n).hidden = !notes.length;
       } else { $('note'+n).hidden = true; $('memwrap'+n).hidden = true; }
       update();
@@ -1098,7 +1104,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       var rateIn = parseFloat($('r'+n).value);
       var line = { rateType: r.type, rate: r.type === '$' ? rateIn : rateIn / 100, payType: r.p,
         premium: parseFloat($('m'+n).value), members: r.type === '$' && r.p === 'PMPM' ? parseInt($('mem'+n).value, 10) : 1,
-        months: r.p === 'One-time' ? 0 : parseFloat($('a'+n).value) };
+        months: r.p === 'One-time' || isFlat(r.p) ? 0 : parseFloat($('a'+n).value) };
       return { r: r, line: line, out: calcLine(line), segs: box.segs, policy: $('pol'+n).value.trim(), status: $('st'+n).value, issued: $('is'+n).value };
     };
     box.fx = function(res){
