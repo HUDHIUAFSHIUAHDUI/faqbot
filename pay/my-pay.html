@@ -234,9 +234,9 @@ header h1{overflow-wrap:anywhere}
     </section>
     <section class="panel">
       <h2>Residual income by month</h2>
-      <p class="hint">Residuals counted in the month of the check they are on, for the next 24 months.</p>
+      <p class="hint">Residuals for the premiums paid each month, for the next 24 months. "On that month's checks" is the cash that lands that month: each week has its own check two weeks later, so a premium paid late in a month is on next month's check, and some months get two checks for a policy and the next month none. Over time the two columns add up to the same.</p>
       <div class="tablewrap"><table>
-        <thead><tr><th>Month</th><th class="r">Residuals</th><th class="r">Policies paying</th></tr></thead>
+        <thead><tr><th>Month</th><th class="r">Residuals</th><th class="r">Policies paying</th><th class="r">On that month’s checks</th></tr></thead>
         <tbody id="resmonth-body"></tbody>
       </table></div>
       <p class="empty" id="resmonth-empty">No residuals in the next 24 months yet.</p>
@@ -259,9 +259,9 @@ header h1{overflow-wrap:anywhere}
     </section>
     <section class="panel">
       <h2>As-earned income by month</h2>
-      <p class="hint">Counted in the month of the check it is on, for the next 24 months. Submitted policies are not counted until you mark them issued.</p>
+      <p class="hint">As-earned pay for the premiums paid each month, for the next 24 months; "On that month's checks" is the cash that lands that month (weekly checks don't line up with months). Submitted policies are not counted until you mark them issued.</p>
       <div class="tablewrap"><table>
-        <thead><tr><th>Month</th><th class="r">As earned</th><th class="r">Policies paying</th></tr></thead>
+        <thead><tr><th>Month</th><th class="r">As earned</th><th class="r">Policies paying</th><th class="r">On that month’s checks</th></tr></thead>
         <tbody id="aemonth-body"></tbody>
       </table></div>
       <p class="empty" id="aemonth-empty">No as-earned pay in the next 24 months yet.</p>
@@ -733,12 +733,12 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
         var d = addMonths(eff, k - 1);
         if (monthIndex(d) > stop || (cancel && d >= cancel) || (untilRenewal && d >= renew)) break;
         var amt = everyMonth ? res.monthly : y2 ? (y2.rateType === '$' ? y2.rate * (Number(p.members) || 1) : (Number(p.premium) || 0) * y2.rate) : 0;
-        if (amt > 0) out.push({ kind: kind, date: checkDate(d), amt: cents(amt), year: 1 + Math.floor((k - 1) / 12), premiumNo: k });
+        if (amt > 0) out.push({ kind: kind, earned: d, date: checkDate(d), amt: cents(amt), year: 1 + Math.floor((k - 1) / 12), premiumNo: k });
       }
     }
     if (!pmpm && segs.length && p.payYears !== 'One-time') {
       residualSchedule({ premium: p.premium, members: p.members, payType: p.payYears }, segs, renewalOf(p), horizon, cancel).forEach(function(e){
-        out.push({ kind: kind, date: e.payDate, amt: e.residual, year: e.year });
+        out.push({ kind: kind, earned: e.date, date: e.payDate, amt: e.residual, year: e.year });
       });
     }
     return out;
@@ -859,10 +859,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       if (p.status === 'submitted' || isAsEarned(p)) return;
       var segs = p.renewals || [];
       var ev = polEvents(p, horizon).filter(function(e){ return e.kind === 'res'; });
-      ev.forEach(function(e){
-        var mi = monthIndex(e.date), m = months[mi] || (months[mi] = { amt:0, pols:{} });
-        m.amt += e.amt; m.pols[p.id] = true;
-      });
+      ev.forEach(function(e){ addToMonths(months, e, p.id); });
       rows++;
       var tr = el('tr');
       tr.appendChild(el('td', null, polTitle(p)));
@@ -895,10 +892,25 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     keys.forEach(function(k){
       var tr = el('tr'); if (k === monthIndex(today)) tr.className = 'now';
       tr.appendChild(el('td', null, monthName(k)));
-      tr.appendChild(el('td', 'r num', fmt(cents(months[k].amt))));
-      tr.appendChild(el('td', 'r num', String(Object.keys(months[k].pols).length)));
+      monthCells(tr, months[k]);
       mb.appendChild(tr);
     });
+  }
+
+  // Monthly income is counted in the month each premium is paid, so a steady policy shows the same amount every
+  // month. Weekly checks don't line up with months (a premium paid late in a month is on next month's check, so
+  // one month can hold two of a policy's checks and the next none); the cash on that month's checks is shown too.
+  function addToMonths(months, e, id){
+    var mk = function(i){ return months[i] || (months[i] = { amt:0, pols:{}, cash:0 }); };
+    var m = mk(monthIndex(e.earned || e.date)); m.amt += e.amt; m.pols[id] = true;
+    mk(monthIndex(e.date)).cash += e.amt;
+  }
+  function monthCells(tr, m){
+    tr.appendChild(el('td', 'r num', fmt(cents(m.amt))));
+    tr.appendChild(el('td', 'r num', String(Object.keys(m.pols).length)));
+    var c = el('td', 'r num' + (cents(m.cash) !== cents(m.amt) ? '' : ' zero'), fmt(cents(m.cash)));
+    if (cents(m.cash) !== cents(m.amt)) c.title = 'Differs because weekly checks do not line up with months.';
+    tr.appendChild(c);
   }
 
   // ---- As earned tab ----
@@ -914,10 +926,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       // a submitted policy is shown as if issued today, so you can see what it will pay (not counted by month)
       var preview = p.status === 'submitted';
       var ev = polEvents(preview ? Object.assign({}, p, { status: 'issued' }) : p, horizon).filter(function(e){ return e.kind === 'ae'; });
-      if (!preview) ev.forEach(function(e){
-        var mi = monthIndex(e.date), m = months[mi] || (months[mi] = { amt:0, pols:{} });
-        m.amt += e.amt; m.pols[p.id] = true;
-      });
+      if (!preview) ev.forEach(function(e){ addToMonths(months, e, p.id); });
       var r1 = p.rateType === '$' ? '$' + Number(p.rate).toFixed(2) + (pm ? ' per member' : '') + '/mo' : cents(p.rate * 100) + '%';
       var pays = pm || (fl && !segs.length) ? r1 + ' every month while active'
         : r1 + ' year 1, then ' + (segs.length ? renewalText(segs) : 'nothing (no 2nd rate on the sheet)');
@@ -942,8 +951,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     keys.forEach(function(k){
       var tr = el('tr'); if (k === nowIdx) tr.className = 'now';
       tr.appendChild(el('td', null, monthName(k)));
-      tr.appendChild(el('td', 'r num', fmt(cents(months[k].amt))));
-      tr.appendChild(el('td', 'r num', String(Object.keys(months[k].pols).length)));
+      monthCells(tr, months[k]);
       mb.appendChild(tr);
     });
     $('ae-now').textContent = fmt(cents((months[nowIdx] || { amt:0 }).amt));
