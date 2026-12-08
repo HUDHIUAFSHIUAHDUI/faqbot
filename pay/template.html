@@ -69,6 +69,7 @@ header h1{overflow-wrap:anywhere}
   <div class="tabs" role="tablist">
     <button type="button" role="tab" id="tab-expect" aria-selected="true" aria-controls="page-expect">Expected pay</button>
     <button type="button" role="tab" id="tab-resid" aria-selected="false" aria-controls="page-resid">Residuals</button>
+    <button type="button" role="tab" id="tab-earned" aria-selected="false" aria-controls="page-earned">As earned</button>
     <button type="button" role="tab" id="tab-clients" aria-selected="false" aria-controls="page-clients">Clients</button>
     <button type="button" role="tab" id="tab-add" aria-selected="false" aria-controls="page-add">Add policy</button>
   </div>
@@ -81,6 +82,7 @@ header h1{overflow-wrap:anywhere}
       <div class="stat"><span class="label">Next check</span><span class="big" id="x-next">$0.00</span><span class="range" id="x-next-date"></span></div>
       <div class="stat"><span class="label">Advances to collect</span><span class="big warn" id="x-toget">$0.00</span><span class="range" id="x-toget-n">Issued, not paid yet</span></div>
       <div class="stat"><span class="label">Waiting to be issued</span><span class="big ink" id="x-pending">$0.00</span><span class="range" id="x-pending-n">Advance once issued</span></div>
+      <div class="stat"><span class="label">As earned this month</span><span class="big" id="x-aemo">$0.00</span><span class="range" id="x-aemo-sub">Flat, PMPM and as-earned policies</span></div>
       <div class="stat"><span class="label">Residuals per month</span><span class="big" id="x-resmo">$0.00</span><span class="range" id="x-resmo-sub">From policies already paying residuals</span></div>
     </section>
 
@@ -116,7 +118,7 @@ header h1{overflow-wrap:anywhere}
       <h2>Upcoming checks</h2>
       <p class="hint">Each week (Monday to Sunday) has its own check, paid the Tuesday two weeks after that week. Advances show here until you mark them paid. Residuals start after the advance is paid back and assume the client keeps paying.</p>
       <div class="tablewrap"><table>
-        <thead><tr><th>Check (Tuesday)</th><th>For the week of</th><th class="r">Advances</th><th class="r">Residuals</th><th class="r">Charge-backs</th><th class="r">Total</th></tr></thead>
+        <thead><tr><th>Check (Tuesday)</th><th>For the week of</th><th class="r">Advances</th><th class="r">As earned</th><th class="r">Residuals</th><th class="r">Charge-backs</th><th class="r">Total</th></tr></thead>
         <tbody id="checks-body"></tbody>
       </table></div>
       <p class="empty" id="checks-empty">No checks coming yet.</p>
@@ -127,7 +129,7 @@ header h1{overflow-wrap:anywhere}
   <section class="page" id="page-resid" role="tabpanel" aria-labelledby="tab-resid" hidden>
     <section class="panel">
       <h2>Residuals by policy</h2>
-      <p class="hint">Residuals start right after the advance, at the sheet's 2nd rate: with a 9-month advance, premium 10 is your first residual (6-month advance: premium 7). They keep paying for the years the sheet lists, as long as the client keeps paying. No 2nd rate on the sheet means the advance is all you get. Each residual is on the check for the week that premium is paid.</p>
+      <p class="hint">Policies paid with an advance. (Flat, PMPM and as-earned policies are on the As earned tab.) Residuals start right after the advance, at the sheet's 2nd rate: with a 9-month advance, premium 10 is your first residual (6-month advance: premium 7). They keep paying for the years the sheet lists, as long as the client keeps paying. No 2nd rate on the sheet means the advance is all you get. Each residual is on the check for the week that premium is paid.</p>
       <div class="tablewrap"><table>
         <thead><tr><th>Client · policy</th><th>Residual rate (sheet)</th><th class="r">Per month</th><th>Residuals start</th><th>Status</th></tr></thead>
         <tbody id="resid-body"></tbody>
@@ -142,6 +144,31 @@ header h1{overflow-wrap:anywhere}
         <tbody id="resmonth-body"></tbody>
       </table></div>
       <p class="empty" id="resmonth-empty">No residuals in the next 24 months yet.</p>
+    </section>
+  </section>
+
+  <!-- AS EARNED -->
+  <section class="page" id="page-earned" role="tabpanel" aria-labelledby="tab-earned" hidden>
+    <section class="panel">
+      <div class="page-head">
+        <h2>As-earned policies</h2>
+        <span class="hint">This month: <b class="num" id="ae-now" style="color:var(--accent);font-size:15px">$0.00</b></span>
+      </div>
+      <p class="hint">No advance: you are paid each month as the client pays, on the check for the week that premium is paid, starting with the first premium. Flat and PMPM products are always as earned; you can also set any other policy to As earned when you add or edit it. Year 1 pays the 1st rate; after that the sheet's renewal rates apply (Flat with no 2nd rate keeps paying the same amount while the policy is active).</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Client · policy</th><th>Type</th><th>Pays</th><th class="r">Per month</th><th>First check</th><th>Status</th></tr></thead>
+        <tbody id="ae-body"></tbody>
+      </table></div>
+      <p class="empty" id="ae-empty">No as-earned policies yet. Flat and PMPM products show here, and any policy you set to As earned.</p>
+    </section>
+    <section class="panel">
+      <h2>As-earned income by month</h2>
+      <p class="hint">Counted in the month of the check it is on, for the next 24 months. Submitted policies are not counted until you mark them issued.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Month</th><th class="r">As earned</th><th class="r">Policies paying</th></tr></thead>
+        <tbody id="aemonth-body"></tbody>
+      </table></div>
+      <p class="empty" id="aemonth-empty">No as-earned pay in the next 24 months yet.</p>
     </section>
   </section>
 
@@ -224,7 +251,7 @@ header h1{overflow-wrap:anywhere}
   </section>
 
   <section class="rules">
-    <p><b>How this works.</b> Commission rates come from the OE 2026 Meda commission schedule (your Associate rate). A policy's advance = monthly premium × 12 × rate × advance months ÷ 12 (flat-dollar plans: the $ amount × advance months). Nothing is expected until you mark a policy Issued; then the advance is expected on the check for the week of the effective date, or the week you marked it issued if that is later. The first premiums (6 or 9, whatever the advance is) pay the advance back; each premium after that pays your residual on the check for its week. Residuals start right after the advance at the sheet's 2nd rate (3rd rate for the later years listed). "Flat" products have no advance: they pay the same amount every month while the policy is active. If a client stops paying, mark the policy Cancelled with the first missed premium: nothing more is expected, and if you were already paid the advance, the part not yet paid back shows as a charge-back on that week's check.</p>
+    <p><b>How this works.</b> Commission rates come from the OE 2026 Meda commission schedule (your Associate rate). A policy's advance = monthly premium × 12 × rate × advance months ÷ 12 (flat-dollar plans: the $ amount × advance months). Nothing is expected until you mark a policy Issued; then the advance is expected on the check for the week of the effective date, or the week you marked it issued if that is later. The first premiums (6 or 9, whatever the advance is) pay the advance back; each premium after that pays your residual on the check for its week. Residuals start right after the advance at the sheet's 2nd rate (3rd rate for the later years listed). "Flat" products have no advance: they pay the same amount every month while the policy is active. Flat, PMPM and any policy you set to "As earned" have no advance and are paid monthly as the client pays; they are on the As earned tab. If a client stops paying, mark the policy Cancelled with the first missed premium: nothing more is expected, and if you were already paid the advance, the part not yet paid back shows as a charge-back on that week's check.</p>
     <p><b>Your records are safe.</b> Everything is saved to your claude.ai account, never just this browser. Deleting only moves a policy to Recently deleted. Every change is recorded with what it was before, and once a day a full copy of all your clients and policies is saved in your account (the last 30 days are kept), so Claude can put anything back if you ask.</p>
   </section>
 </div>
@@ -361,7 +388,10 @@ var RATES = /*RATES*/;
   // ---- Policy math ----
   // "Flat" / "Flat PM" on the sheet = no advance: it pays the same amount every month while the policy is active.
   function isFlat(payYears){ return /^\s*flat/i.test(payYears || ''); }
-  function polCalc(p){ return calcLine({ rateType: p.rateType, rate: p.rate, payType: p.payYears, premium: p.premium, members: p.members, months: isFlat(p.payYears) ? 0 : p.months }); }
+  function isPMPM(payYears){ return /PMPM/i.test(payYears || ''); }
+  // As earned = no advance, paid monthly as the client pays. Flat and PMPM always; any other policy if you set it.
+  function isAsEarned(p){ return isFlat(p.payYears) || isPMPM(p.payYears) || p.asEarned === true; }
+  function polCalc(p){ return calcLine({ rateType: p.rateType, rate: p.rate, payType: p.payYears, premium: p.premium, members: p.members, months: isAsEarned(p) ? 0 : p.months }); }
   function effOf(p){ return p.effDate || p.saleDate; }
   // Whole days from a YYYY-MM-DD date to today (negative if it is in the future).
   function daysSince(d){ if (!d) return 0; var a = d.split('-'), t = new Date(); return Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(+a[0], +a[1]-1, +a[2])) / 864e5); }
@@ -391,21 +421,22 @@ var RATES = /*RATES*/;
       }
       if (e.chargeback && paid) out.push({ kind: 'cb', date: e.payDate, amt: e.chargeback });
     });
-    var segs = p.renewals || [], renew = renewalOf(p), stop = monthIndex(horizon), pmpm = /PMPM/i.test(p.payYears || ''), flat = isFlat(p.payYears);
-    // Pays every month at its own rate: PMPM always; Flat until a 2nd rate on the sheet takes over at the renewal date.
-    var everyMonth = pmpm || flat, untilRenewal = !pmpm && !(flat && !segs.length);
+    var segs = p.renewals || [], renew = renewalOf(p), stop = monthIndex(horizon), pmpm = isPMPM(p.payYears), flat = isFlat(p.payYears);
+    // As earned pays every month at the 1st rate: PMPM and Flat with no 2nd rate while active; otherwise through
+    // year 1, then the sheet's renewal rates take over at the renewal date. Its pay is kind 'ae', not 'res'.
+    var everyMonth = isAsEarned(p), untilRenewal = !pmpm && !(flat && !segs.length), kind = everyMonth ? 'ae' : 'res';
     if (res.monthly) {
       var y2 = segs.filter(function(s){ return 2 >= s.from && (s.to == null || 2 <= s.to); })[0];
       for (var k = res.advanceMonths + 1; k <= 1200; k++) {
         var d = addMonths(eff, k - 1);
         if (monthIndex(d) > stop || (cancel && d >= cancel) || (untilRenewal && d >= renew)) break;
         var amt = everyMonth ? res.monthly : y2 ? (y2.rateType === '$' ? y2.rate * (Number(p.members) || 1) : (Number(p.premium) || 0) * y2.rate) : 0;
-        if (amt > 0) out.push({ kind: 'res', date: checkDate(d), amt: cents(amt), year: 1 + Math.floor((k - 1) / 12), premiumNo: k });
+        if (amt > 0) out.push({ kind: kind, date: checkDate(d), amt: cents(amt), year: 1 + Math.floor((k - 1) / 12), premiumNo: k });
       }
     }
     if (!pmpm && segs.length && p.payYears !== 'One-time') {
       residualSchedule({ premium: p.premium, members: p.members, payType: p.payYears }, segs, renewalOf(p), horizon, cancel).forEach(function(e){
-        out.push({ kind: 'res', date: e.payDate, amt: e.residual, year: e.year });
+        out.push({ kind: kind, date: e.payDate, amt: e.residual, year: e.year });
       });
     }
     return out;
@@ -434,7 +465,9 @@ var RATES = /*RATES*/;
     var adv = polCalc(p).commission, la = el('label', null, 'Advance paid'), amt = el('input', 'amt');
     amt.type = 'number'; amt.step = 'any'; amt.min = '0'; amt.value = cents(adv).toFixed(2); amt.setAttribute('aria-label', 'Advance paid');
     la.appendChild(amt);
-    var b = el('button', 'btn small primary', 'Mark issued & paid'); b.type = 'button';
+    var noAdv = !(adv > 0);
+    if (noAdv) { amt.value = '0'; la.hidden = true; lbl.firstChild.textContent = 'Issued on'; }
+    var b = el('button', 'btn small primary', noAdv ? 'Mark issued' : 'Mark issued & paid'); b.type = 'button';
     var warn = el('span', 'msg err', '');
     b.onclick = function(){
       if (!di.value) { warn.textContent = 'What date was it issued? Enter the issue date first.'; di.focus(); flash(di); return; }
@@ -455,7 +488,7 @@ var RATES = /*RATES*/;
         pend += res.commission; pendN++;
         // Not issued 2 weeks after the effective date: shown in red, at the top of the list.
         var days = daysSince(effOf(p)), overdue = days > 14;
-        var card = todoCard(p, [['Advance once issued', fmt(res.commission)], ['AV', fmt(res.av)], ['Sold', niceDate(p.saleDate)],
+        var card = todoCard(p, [isAsEarned(p) ? ['Once issued, pays', fmt(cents(res.monthly)) + '/mo · ' + aeType(p).toLowerCase() + ', no advance'] : ['Advance once issued', fmt(res.commission)], ['AV', fmt(res.av)], ['Sold', niceDate(p.saleDate)],
           ['Effective', niceDate(effOf(p)), overdue ? el('span', 'status overdue', 'Not issued · ' + days + ' days') : null]]);
         if (overdue) card.classList.add('overdue');
         var form = el('div', 'todo-form'); issueControl(p, form); card.appendChild(form);
@@ -463,7 +496,7 @@ var RATES = /*RATES*/;
         return;
       }
       polEvents(p, horizon).forEach(function(e){
-        var c = checks[e.date] || (checks[e.date] = { adv:0, out:0, res:0, cb:0 });
+        var c = checks[e.date] || (checks[e.date] = { adv:0, ae:0, res:0, cb:0 });
         c[e.kind] += e.amt;
       });
       if (p.status === 'issued' && !p.advancePaidDate && res.commission > 0) {
@@ -490,23 +523,24 @@ var RATES = /*RATES*/;
     $('x-pending-n').classList.toggle('overdue', overdueCards.length > 0);
     var nd = nextCheckDay();
     // overdue advances are counted on the next check
-    Object.keys(checks).forEach(function(d){ if (d < nd && checks[d].adv) { var n = checks[nd] || (checks[nd] = { adv:0, out:0, res:0, cb:0 }); n.adv += checks[d].adv; checks[d].adv = 0; } });
+    Object.keys(checks).forEach(function(d){ if (d < nd && checks[d].adv) { var n = checks[nd] || (checks[nd] = { adv:0, ae:0, res:0, cb:0 }); n.adv += checks[d].adv; checks[d].adv = 0; } });
     var nx = checks[nd];
-    $('x-next').textContent = fmt(nx ? cents(nx.adv + nx.res + nx.cb) : 0);
+    $('x-next').textContent = fmt(nx ? cents(nx.adv + nx.ae + nx.res + nx.cb) : 0);
     $('x-next-date').textContent = 'Tue ' + niceDate(nd) + ' · week of ' + niceDate(addDays(nd, -15)) + ' – ' + niceDate(addDays(nd, -9));
     var body = $('checks-body'); body.textContent = '';
-    var keys = Object.keys(checks).filter(function(d){ var c = checks[d]; return d >= nd && cents(c.adv + c.res) + cents(c.cb) !== 0; }).sort().slice(0, 26);
+    var keys = Object.keys(checks).filter(function(d){ var c = checks[d]; return d >= nd && cents(c.adv + c.ae + c.res) + cents(c.cb) !== 0; }).sort().slice(0, 26);
     $('checks-empty').hidden = keys.length > 0;
     keys.forEach(function(d){
       var c = checks[d], tr = el('tr'); if (d === nd) tr.className = 'now';
       tr.appendChild(el('td', null, 'Tue ' + niceDate(d) + (d === nd ? ' (next)' : '')));
       tr.appendChild(el('td', null, niceDate(addDays(d, -15)) + ' – ' + niceDate(addDays(d, -9))));
-      [c.adv, c.res, c.cb, c.adv + c.res + c.cb].forEach(function(v){ tr.appendChild(el('td', 'r num' + (cents(v) === 0 ? ' zero' : ''), fmt(cents(v)))); });
+      [c.adv, c.ae, c.res, c.cb, c.adv + c.ae + c.res + c.cb].forEach(function(v){ tr.appendChild(el('td', 'r num' + (cents(v) === 0 ? ' zero' : ''), fmt(cents(v)))); });
       body.appendChild(tr);
     });
     // residuals per month right now: the current month's residual checks
-    var nowIdx = monthIndex(today), resNow = 0;
-    Object.keys(checks).forEach(function(d){ if (monthIndex(d) === nowIdx) resNow += checks[d].res; });
+    var nowIdx = monthIndex(today), resNow = 0, aeNow = 0;
+    Object.keys(checks).forEach(function(d){ if (monthIndex(d) === nowIdx) { resNow += checks[d].res; aeNow += checks[d].ae; } });
+    $('x-aemo').textContent = fmt(cents(aeNow)); $('x-aemo-sub').textContent = 'On this month’s checks · Flat, PMPM, as earned';
     $('x-resmo').textContent = fmt(cents(resNow));
     $('x-resmo-sub').textContent = 'Residuals on this month’s checks';
   }
@@ -520,7 +554,7 @@ var RATES = /*RATES*/;
     var body = $('resid-body'); body.textContent = '';
     var months = {}, rows = 0;
     policies.slice().sort(function(a,b){ return polTitle(a).localeCompare(polTitle(b)); }).forEach(function(p){
-      if (p.status === 'submitted') return;
+      if (p.status === 'submitted' || isAsEarned(p)) return;
       var segs = p.renewals || [];
       var ev = polEvents(p, horizon).filter(function(e){ return e.kind === 'res'; });
       ev.forEach(function(e){
@@ -565,10 +599,59 @@ var RATES = /*RATES*/;
     });
   }
 
+  // ---- As earned tab ----
+  function aeType(p){ return isFlat(p.payYears) ? 'Flat' : isPMPM(p.payYears) ? 'PMPM' : 'As earned'; }
+  function renderAsEarned(){
+    var today = todayYmd(), horizon = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 26, 0));
+    var lastShown = monthIndex(today) + 24, nowIdx = monthIndex(today);
+    var body = $('ae-body'); body.textContent = '';
+    var months = {}, rows = 0;
+    policies.filter(isAsEarned).sort(function(a,b){ return polTitle(a).localeCompare(polTitle(b)); }).forEach(function(p){
+      rows++;
+      var calc = polCalc(p), segs = p.renewals || [], pm = isPMPM(p.payYears), fl = isFlat(p.payYears);
+      // a submitted policy is shown as if issued today, so you can see what it will pay (not counted by month)
+      var preview = p.status === 'submitted';
+      var ev = polEvents(preview ? Object.assign({}, p, { status: 'issued' }) : p, horizon).filter(function(e){ return e.kind === 'ae'; });
+      if (!preview) ev.forEach(function(e){
+        var mi = monthIndex(e.date), m = months[mi] || (months[mi] = { amt:0, pols:{} });
+        m.amt += e.amt; m.pols[p.id] = true;
+      });
+      var r1 = p.rateType === '$' ? '$' + Number(p.rate).toFixed(2) + (pm ? ' per member' : '') + '/mo' : cents(p.rate * 100) + '%';
+      var pays = pm || (fl && !segs.length) ? r1 + ' every month while active'
+        : r1 + ' year 1, then ' + (segs.length ? renewalText(segs) : 'nothing (no 2nd rate on the sheet)');
+      var tr = el('tr');
+      tr.appendChild(el('td', null, polTitle(p)));
+      tr.appendChild(el('td', null, aeType(p)));
+      tr.appendChild(el('td', null, pays));
+      var amtTd = el('td', 'r num', fmt(cents(calc.monthly)));
+      var change = ev.filter(function(e){ return cents(e.amt) !== cents(calc.monthly); })[0];
+      if (change) amtTd.appendChild(el('div', 'sub', fmt(change.amt) + ' from yr ' + change.year));
+      tr.appendChild(amtTd);
+      var first = ev[0];
+      tr.appendChild(el('td', null, preview ? 'Once issued: premium 1 (effective ' + niceDate(effOf(p)) + ')'
+        : first ? 'Tue ' + niceDate(first.date) + ' (premium 1)' : p.status === 'cancelled' ? 'Cancelled' : 'After ' + niceDate(horizon)));
+      var st = el('td'); st.appendChild(statusPill(p)); tr.appendChild(st);
+      body.appendChild(tr);
+    });
+    $('ae-empty').hidden = rows > 0;
+    var mb = $('aemonth-body'); mb.textContent = '';
+    var keys = Object.keys(months).map(Number).filter(function(k){ return k <= lastShown; }).sort(function(a,b){ return a-b; });
+    $('aemonth-empty').hidden = keys.length > 0;
+    keys.forEach(function(k){
+      var tr = el('tr'); if (k === nowIdx) tr.className = 'now';
+      tr.appendChild(el('td', null, monthName(k)));
+      tr.appendChild(el('td', 'r num', fmt(cents(months[k].amt))));
+      tr.appendChild(el('td', 'r num', String(Object.keys(months[k].pols).length)));
+      mb.appendChild(tr);
+    });
+    $('ae-now').textContent = fmt(cents((months[nowIdx] || { amt:0 }).amt));
+  }
+
   // ---- Clients tab ----
   function statusPill(p){
     if (p.status === 'cancelled') return el('span', 'status cancelled', 'Cancelled');
     if (p.status === 'submitted') return el('span', 'status submitted', 'Submitted');
+    if (isAsEarned(p)) return el('span', 'status paid', 'Issued · as earned');
     if (p.advancePaidDate) return el('span', 'status paid', 'Advance paid');
     return el('span', 'status issued', 'Issued');
   }
@@ -584,7 +667,8 @@ var RATES = /*RATES*/;
     add('Policy #', p.policyNumber || '—');
     add('Premium', fmt(p.premium) + '/mo');
     add('Rate', p.rateType === '$' ? '$' + cents(p.rate).toFixed(2) + '/mo' : cents(p.rate * 100) + '%');
-    add('Advance', fmt(res.commission) + ' (' + p.months + ' mo)');
+    if (isAsEarned(p)) add('Paid', aeType(p) === 'As earned' ? 'As earned · ' + fmt(cents(res.monthly)) + '/mo' : aeType(p) + ' (as earned) · ' + fmt(cents(res.monthly)) + '/mo');
+    else add('Advance', fmt(res.commission) + ' (' + p.months + ' mo)');
     add('Sold', niceDate(p.saleDate));
     add('Effective', niceDate(effOf(p)));
     if (p.issuedDate) add('Issued', niceDate(p.issuedDate));
@@ -603,7 +687,7 @@ var RATES = /*RATES*/;
       acts.appendChild(d2); acts.appendChild(amt);
       btn('Got paid', 'primary', function(){ var v = parseFloat(amt.value); if (!(v >= 0)) return; setPolicy(p.id, { advancePaidDate: d2.value || todayYmd(), advancePaidAmount: cents(v) }).catch(failMsg); });
     }
-    if (p.advancePaidDate) btn('Undo paid', 'link', function(){ setPolicy(p.id, { advancePaidDate: '', advancePaidAmount: null }).catch(failMsg); });
+    if (p.advancePaidDate && !isAsEarned(p)) btn('Undo paid', 'link', function(){ setPolicy(p.id, { advancePaidDate: '', advancePaidAmount: null }).catch(failMsg); });
     if (p.status === 'issued') btn('Back to submitted', 'link', function(){ setPolicy(p.id, { status: 'submitted', issuedDate: '' }).catch(failMsg); });
     if (p.status !== 'cancelled') {
       var dc = dateInput(todayYmd()); dc.setAttribute('aria-label', 'First missed premium');
@@ -628,6 +712,14 @@ var RATES = /*RATES*/;
     var prem = field('Monthly premium', 'number', p.premium, 'any');
     var rate = field(p.rateType === '$' ? 'Rate ($/mo)' : 'Rate (%)', 'number', p.rateType === '$' ? p.rate : cents(p.rate * 100), 'any');
     var mos = field('Advance months', 'number', p.months, '1');
+    // Flat and PMPM are always as earned; any other policy can be switched between advance and as earned.
+    var how = null;
+    if (!isFlat(p.payYears) && !isPMPM(p.payYears) && p.payYears !== 'One-time') {
+      var hl = el('label', null, 'How you are paid'); how = el('select');
+      [['advance', 'Advance'], ['earned', 'As earned (no advance)']].forEach(function(o){ var op = el('option', null, o[1]); op.value = o[0]; how.appendChild(op); });
+      how.value = p.asEarned === true ? 'earned' : 'advance'; hl.appendChild(how); wrap.appendChild(hl);
+      var syncHow = function(){ mos.disabled = how.value === 'earned'; }; how.onchange = syncHow; syncHow();
+    } else { mos.disabled = true; }
     var pol = field('Policy #', 'text', p.policyNumber || '');
     var sale = field('Sale date', 'date', p.saleDate);
     var iss = p.status !== 'submitted' ? field('Issue date', 'date', p.issuedDate || '') : null;
@@ -639,7 +731,9 @@ var RATES = /*RATES*/;
       if (!(pr >= 0) || !(r >= 0) || !(m >= 0) || !sale.value) { banner('Check the premium, rate, advance months and sale date.'); return; }
       if (iss && !iss.value) { banner('Enter the issue date.'); iss.focus(); return; }
       openEditor = null;
-      setPolicy(p.id, Object.assign({ premium: pr, rate: p.rateType === '$' ? r : r / 100, months: Math.min(12, m), policyNumber: pol.value.trim(), saleDate: sale.value, effDate: eff.value, renewalDate: ren.value }, iss ? { issuedDate: iss.value } : {})).catch(failMsg);
+      var patch = Object.assign({ premium: pr, rate: p.rateType === '$' ? r : r / 100, months: Math.min(12, m), policyNumber: pol.value.trim(), saleDate: sale.value, effDate: eff.value, renewalDate: ren.value }, iss ? { issuedDate: iss.value } : {});
+      if (how && (how.value === 'earned') !== (p.asEarned === true)) patch.asEarned = how.value === 'earned';
+      setPolicy(p.id, patch).catch(failMsg);
     };
     var l = el('label', null, ' '); l.appendChild(save); wrap.appendChild(l);
     return wrap;
@@ -754,6 +848,7 @@ var RATES = /*RATES*/;
       '<div class="line-nums">' +
         '<label><span id="plbl'+n+'">Monthly premium ($)</span><input id="m'+n+'" type="number" inputmode="decimal" min="0" step="any" placeholder="0.00"></label>' +
         '<label><span id="rlbl'+n+'">Rate</span><input id="r'+n+'" type="number" inputmode="decimal" min="0" step="any"></label>' +
+        '<label>How you\'re paid<select id="ae'+n+'"><option value="advance">Advance</option><option value="earned">As earned (no advance)</option></select></label>' +
         '<label>Advance months<input id="a'+n+'" type="number" inputmode="numeric" min="0" max="12" step="1"></label>' +
         '<label id="memwrap'+n+'" hidden>Members on plan<input id="mem'+n+'" type="number" inputmode="numeric" min="1" step="1" value="1"></label>' +
       '</div>' +
@@ -778,13 +873,16 @@ var RATES = /*RATES*/;
       $('rs'+n).textContent = r ? 'Residual: ' + renewalText(box.segs.segments) : '';
       if (r) {
         $('r'+n).value = r.type === '$' ? r.value : cents(r.value * 100);
-        $('a'+n).value = isFlat(r.p) ? 0 : defaultMonths(r);
+        var always = isFlat(r.p) || isPMPM(r.p);
+        $('ae'+n).value = always ? 'earned' : 'advance'; $('ae'+n).disabled = always || r.p === 'One-time';
+        $('a'+n).value = always ? 0 : defaultMonths(r);
         $('rlbl'+n).textContent = r.type !== '$' ? 'Rate (%)' : r.p === 'PMPM' ? 'Rate ($ per member per month)' : 'Rate ($ per month)';
         $('memwrap'+n).hidden = !(r.type === '$' && r.p === 'PMPM');
         $('plbl'+n).textContent = r.p === 'One-time' ? 'One-time premium / deposit ($)' : 'Monthly premium ($)';
-        $('a'+n).disabled = r.p === 'One-time' || isFlat(r.p);
+        $('a'+n).disabled = r.p === 'One-time' || always;
         var notes = [];
         if (isFlat(r.p)) notes.push('Flat: no advance. Pays this every month while the policy is active' + (box.segs.segments.length ? ' (2nd rate from year 2).' : '.'));
+        else if (isPMPM(r.p)) notes.push('PMPM: no advance. Pays this per member every month while the policy is active.');
         else if (r.a == null) notes.push('No advance months on the sheet for this product, so it counts 1 month. Change it if you are paid differently.');
         if (r.p === 'One-time') notes.push('One-time product: commission is the deposit × rate.');
         if (box.segs.unused) notes.push('The sheet lists a renewal rate with no years next to it, so that rate is not counted.');
@@ -794,6 +892,11 @@ var RATES = /*RATES*/;
       update();
     }
     ['m','r','a','mem'].forEach(function(k){ $(k+n).oninput = update; });
+    $('ae'+n).onchange = function(){
+      var earned = $('ae'+n).value === 'earned';
+      $('a'+n).disabled = earned; $('a'+n).value = earned ? 0 : (box.rate ? defaultMonths(box.rate) : '');
+      update();
+    };
     $('is'+n).max = todayYmd();
     $('st'+n).onchange = function(){ var on = $('st'+n).value === 'issued'; $('isw'+n).hidden = !on; if (on) $('is'+n).focus(); };
     $('x'+n).onclick = function(){ box.remove(); if (!$('lines').children.length) addLine(); update(); };
@@ -802,8 +905,9 @@ var RATES = /*RATES*/;
       var rateIn = parseFloat($('r'+n).value);
       var line = { rateType: r.type, rate: r.type === '$' ? rateIn : rateIn / 100, payType: r.p,
         premium: parseFloat($('m'+n).value), members: r.type === '$' && r.p === 'PMPM' ? parseInt($('mem'+n).value, 10) : 1,
-        months: r.p === 'One-time' || isFlat(r.p) ? 0 : parseFloat($('a'+n).value) };
-      return { r: r, line: line, out: calcLine(line), segs: box.segs, policy: $('pol'+n).value.trim(), status: $('st'+n).value, issued: $('is'+n).value };
+        months: r.p === 'One-time' || $('ae'+n).value === 'earned' ? 0 : parseFloat($('a'+n).value) };
+      return { r: r, line: line, out: calcLine(line), segs: box.segs, policy: $('pol'+n).value.trim(), status: $('st'+n).value, issued: $('is'+n).value,
+               asEarned: $('ae'+n).value === 'earned' };
     };
     box.fx = function(res){
       $('fx'+n).textContent = res ? res.out.formula : 'Pick a product to see its rate.';
@@ -889,7 +993,7 @@ var RATES = /*RATES*/;
       var chain = Promise.resolve();
       lines.forEach(function(res){
         var doc = { clientId: clientId, carrier: res.r.c, grouping: res.r.g, product: res.r.n, states: res.r.s, payYears: res.r.p,
-          sheetRate: res.r.r, sheet: res.r.src, sheetRef: res.r.ref, rateType: res.line.rateType, rate: res.line.rate, months: res.line.months,
+          sheetRate: res.r.r, sheet: res.r.src, sheetRef: res.r.ref, rateType: res.line.rateType, rate: res.line.rate, months: res.line.months, asEarned: res.asEarned,
           members: res.line.members, premium: res.line.premium, policyNumber: res.policy, renewals: res.segs.segments,
           saleDate: sale, effDate: $('a-eff').value || '', renewalDate: $('a-renew').value || '',
           // each policy has its own status and issue date, even for the same client
@@ -1014,7 +1118,7 @@ var RATES = /*RATES*/;
   })();
 
   // ---- Tabs ----
-  var TABS = ['expect', 'resid', 'clients', 'add'];
+  var TABS = ['expect', 'resid', 'earned', 'clients', 'add'];
   function showTab(name){
     if (TABS.indexOf(name) < 0) name = 'expect';
     TABS.forEach(function(t){ $('page-' + t).hidden = t !== name; $('tab-' + t).setAttribute('aria-selected', t === name ? 'true' : 'false'); });
@@ -1051,7 +1155,7 @@ var RATES = /*RATES*/;
     $('iav-now').textContent = fmt(cents((months[nowIdx] || { av:0 }).av));
     $('iav-pending').textContent = pendN ? 'Not counted yet: ' + pendN + (pendN === 1 ? ' policy' : ' policies') + ' still Submitted, ' + fmt(cents(pendAV)) + ' AV.' : '';
   }
-  function renderAll(){ renderIssuedAV(); renderExpected(); renderResiduals(); renderClients(); renderDeleted(); renderExistingOptions(); savedStatus(); dailyBackup(); }
+  function renderAll(){ renderIssuedAV(); renderExpected(); renderResiduals(); renderAsEarned(); renderClients(); renderDeleted(); renderExistingOptions(); savedStatus(); dailyBackup(); }
   var start = 'expect';
   try { var st = localStorage.getItem('payTab'); if (TABS.indexOf(st) >= 0) start = st; } catch(e){}
   showTab(start);
