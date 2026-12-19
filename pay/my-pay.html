@@ -104,6 +104,15 @@ tr.detail td{color:var(--muted);font-size:12.5px;padding-top:0;border-bottom-sty
 .status.issued{color:var(--warn);border-color:rgba(240,169,75,.45)}
 .status.paid{color:var(--accent);border-color:rgba(217,180,90,.55)}
 .status.cancelled{color:var(--danger);border-color:rgba(255,138,122,.45)}
+.todo-card.declined{border-color:var(--danger)}
+.decline-box{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;border-top:1px dashed var(--line);padding-top:8px}
+.decline-box label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.alt-list{display:grid;gap:6px}
+.alt{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:rgba(0,0,0,.25)}
+.alt .alt-name{font-weight:600}
+.alt .alt-sub{color:var(--muted);font-size:13px}
+.badge-gi{font-size:11px;font-weight:700;letter-spacing:.04em;padding:2px 6px;border-radius:5px;background:var(--accent);color:#15110a;margin-left:6px}
+.status.declined{color:#15110a;background:var(--danger);border-color:var(--danger)}
 .todo-card.overdue{border:2px solid var(--danger);background:rgba(255,80,60,.16)}
 .todo-card.overdue .todo-title{color:var(--danger)}
 .status.overdue{color:#15110a;background:var(--danger);border-color:var(--danger)}
@@ -166,6 +175,7 @@ header h1{overflow-wrap:anywhere}
     <button type="button" role="tab" id="tab-expect" aria-selected="true" aria-controls="page-expect">Expected pay</button>
     <button type="button" role="tab" id="tab-resid" aria-selected="false" aria-controls="page-resid">Residuals</button>
     <button type="button" role="tab" id="tab-earned" aria-selected="false" aria-controls="page-earned">As earned</button>
+    <button type="button" role="tab" id="tab-declined" aria-selected="false" aria-controls="page-declined">Declined</button>
     <button type="button" role="tab" id="tab-clients" aria-selected="false" aria-controls="page-clients">Clients</button>
     <button type="button" role="tab" id="tab-add" aria-selected="false" aria-controls="page-add">Add policy</button>
   </div>
@@ -265,6 +275,16 @@ header h1{overflow-wrap:anywhere}
         <tbody id="aemonth-body"></tbody>
       </table></div>
       <p class="empty" id="aemonth-empty">No as-earned pay in the next 24 months yet.</p>
+    </section>
+  </section>
+
+  <!-- DECLINED -->
+  <section class="page" id="page-declined" role="tabpanel" aria-labelledby="tab-declined" hidden>
+    <section class="panel">
+      <h2>Declined</h2>
+      <p class="hint">Policies a carrier turned down. Under each one are other products from your commission sheet in the same category, available in the client's state: no-health-question (GI / guaranteed) products first, then the biggest advance at the same premium. Tap <b>Write this one</b> to open Add policy with the client, product and premium filled in. Nothing here is counted in your pay.</p>
+      <div class="todo" id="declined-body"></div>
+      <p class="empty" id="declined-empty">No declined policies. When a carrier declines one, tap <b>Declined</b> on it under Waiting to be issued or on the Clients tab.</p>
     </section>
   </section>
 
@@ -794,6 +814,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
           ['Effective', niceDate(effOf(p)), overdue ? el('span', 'status overdue', 'Not issued · ' + days + ' days') : null]]);
         if (overdue) card.classList.add('overdue');
         var form = el('div', 'todo-form'); issueControl(p, form); card.appendChild(form);
+        declineControl(p, card);
         (overdue ? overdueCards : waitCards).push(card);
         return;
       }
@@ -856,7 +877,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     var body = $('resid-body'); body.textContent = '';
     var months = {}, rows = 0;
     policies.slice().sort(function(a,b){ return polTitle(a).localeCompare(polTitle(b)); }).forEach(function(p){
-      if (p.status === 'submitted' || isAsEarned(p)) return;
+      if (p.status === 'submitted' || p.status === 'declined' || isAsEarned(p)) return;
       var segs = p.renewals || [];
       var ev = polEvents(p, horizon).filter(function(e){ return e.kind === 'res'; });
       ev.forEach(function(e){ addToMonths(months, e, p.id); });
@@ -920,7 +941,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     var lastShown = monthIndex(today) + 24, nowIdx = monthIndex(today);
     var body = $('ae-body'); body.textContent = '';
     var months = {}, rows = 0;
-    policies.filter(isAsEarned).sort(function(a,b){ return polTitle(a).localeCompare(polTitle(b)); }).forEach(function(p){
+    policies.filter(function(p){ return isAsEarned(p) && p.status !== 'declined'; }).sort(function(a,b){ return polTitle(a).localeCompare(polTitle(b)); }).forEach(function(p){
       rows++;
       var calc = polCalc(p), segs = p.renewals || [], pm = isPMPM(p.payYears), fl = isFlat(p.payYears);
       // a submitted policy is shown as if issued today, so you can see what it will pay (not counted by month)
@@ -957,9 +978,109 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     $('ae-now').textContent = fmt(cents((months[nowIdx] || { amt:0 }).amt));
   }
 
+  // ---- Declined ----
+  // Moving a policy to Declined keeps every field; it only sets status, the date and an optional reason.
+  function declineControl(p, parent){
+    var open = el('button', 'btn small link danger', 'Declined…'); open.type = 'button';
+    var box = el('div', 'decline-box'); box.hidden = true;
+    var ld = el('label', null, 'Declined on'), d = dateInput(todayYmd()); d.max = todayYmd(); ld.appendChild(d);
+    var lr = el('label', null, 'Reason (optional)'), r = el('input'); r.type = 'text'; r.maxLength = 120; r.placeholder = 'e.g. high blood pressure'; lr.appendChild(r);
+    var go = el('button', 'btn small primary', 'Move to declined'); go.type = 'button';
+    var cancel = el('button', 'btn small link', 'Never mind'); cancel.type = 'button';
+    open.onclick = function(){ box.hidden = false; open.hidden = true; r.focus(); };
+    cancel.onclick = function(){ box.hidden = true; open.hidden = false; };
+    go.onclick = function(){ go.disabled = true; setPolicy(p.id, { status: 'declined', declinedDate: d.value || todayYmd(), declineReason: r.value.trim() }).catch(failMsg); };
+    box.appendChild(ld); box.appendChild(lr); box.appendChild(go); box.appendChild(cancel);
+    var wrap = el('div'); wrap.appendChild(open); wrap.appendChild(box); parent.appendChild(wrap);
+  }
+  var STATE_CODES = { alabama:'AL', alaska:'AK', arizona:'AZ', arkansas:'AR', california:'CA', colorado:'CO', connecticut:'CT', delaware:'DE', florida:'FL', georgia:'GA', hawaii:'HI', idaho:'ID', illinois:'IL', indiana:'IN', iowa:'IA', kansas:'KS', kentucky:'KY', louisiana:'LA', maine:'ME', maryland:'MD', massachusetts:'MA', michigan:'MI', minnesota:'MN', mississippi:'MS', missouri:'MO', montana:'MT', nebraska:'NE', nevada:'NV', 'new hampshire':'NH', 'new jersey':'NJ', 'new mexico':'NM', 'new york':'NY', 'north carolina':'NC', 'north dakota':'ND', ohio:'OH', oklahoma:'OK', oregon:'OR', pennsylvania:'PA', 'rhode island':'RI', 'south carolina':'SC', 'south dakota':'SD', tennessee:'TN', texas:'TX', utah:'UT', vermont:'VT', virginia:'VA', washington:'WA', 'west virginia':'WV', wisconsin:'WI', wyoming:'WY', 'district of columbia':'DC' };
+  function stateCode(txt){
+    var t = String(txt || '').trim(); if (!t) return '';
+    if (/^[A-Za-z]{2}$/.test(t)) return t.toUpperCase();
+    return STATE_CODES[t.toLowerCase()] || '';
+  }
+  function rowStates(r){ return String(r.s || 'USA').toUpperCase().split(/[^A-Z]+/).filter(Boolean); }
+  function groupOf(p){
+    if (p.grouping) return p.grouping;
+    var r = RATES.filter(function(x){ return x.c === p.carrier && x.n === p.product; })[0];
+    return r ? r.g : '';
+  }
+  // Other products for a declined policy: same product group, not the same product, sold in the client's state.
+  function altProducts(p){
+    var c = clientOf(p), st = stateCode(c && c.state), g = groupOf(p);
+    var prem = Number(p.premium) || 0, mem = Number(p.members) || 1, best = {};
+    RATES.forEach(function(r){
+      if (!g || r.g !== g || (r.c === p.carrier && r.n === p.product) || r.p === 'One-time') return;
+      var sts = rowStates(r), usa = sts.indexOf('USA') >= 0, here = st && sts.indexOf(st) >= 0;
+      if (st && !usa && !here) return;
+      var noAdv = isFlat(r.p) || isPMPM(r.p);
+      var calc = calcLine({ rateType: r.type, rate: r.value, payType: r.p, premium: prem, members: isPMPM(r.p) ? mem : 1, months: noAdv ? 0 : defaultMonths(r) });
+      var o = { r: r, here: !!here, noAdv: noAdv, adv: calc.commission, monthly: calc.monthly, gi: /\bGI\b|guarantee/i.test(r.n + ' ' + r.g) };
+      // one row per carrier + product: the client's own state version beats the USA version
+      var k = r.c + '|' + r.n, cur = best[k];
+      if (!cur || (o.here && !cur.here)) best[k] = o;
+    });
+    var out = Object.keys(best).map(function(k){ return best[k]; });
+    out.sort(function(a, b){
+      if (a.gi !== b.gi) return a.gi ? -1 : 1;
+      return (b.noAdv ? b.monthly * 12 : b.adv) - (a.noAdv ? a.monthly * 12 : a.adv);
+    });
+    return { list: out, state: st, group: g };
+  }
+  function startRewrite(p, rateIdx){
+    var c = clientOf(p);
+    resetAdd();
+    if (c) { setExisting(c.id); fillClientFields(c); }
+    var box = $('lines').lastChild;
+    if (rateIdx != null) box.pickRate(rateIdx);
+    box.setVals(Number(p.premium) || null, '', p.members);
+    showTab('add'); $('add-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  var altOpen = {};
+  function renderDeclined(){
+    var body = $('declined-body'); body.textContent = '';
+    var list = policies.filter(function(p){ return p.status === 'declined'; })
+      .sort(function(a, b){ return (b.declinedDate || '') < (a.declinedDate || '') ? -1 : 1; });
+    $('declined-empty').hidden = list.length > 0;
+    $('tab-declined').textContent = 'Declined' + (list.length ? ' (' + list.length + ')' : '');
+    list.forEach(function(p){
+      var card = todoCard(p, [['Premium', fmt(p.premium) + '/mo'], ['Declined', niceDate(p.declinedDate)], ['Reason', p.declineReason || '—'], ['Category', groupOf(p) || '—']]);
+      card.classList.add('declined');
+      var c = clientOf(p);
+      var newer = policies.filter(function(x){ return x.clientId === p.clientId && x.id !== p.id && x.status !== 'declined' && (x.createdAt || 0) > (p.createdAt || 0); });
+      if (newer.length) card.appendChild(el('div', 'hint', 'Already written since: ' + newer.map(function(x){ return x.carrier + ' ' + x.product + ' (' + x.status + ')'; }).join(', ')));
+      var alts = altProducts(p);
+      var head = 'Other ' + (alts.group || 'product') + ' options' + (alts.state ? ' in ' + alts.state : '') + ' (' + alts.list.length + ')';
+      if (!alts.state) head += ' · add the client\'s state on the Clients tab to only see what they can buy';
+      card.appendChild(el('div', 'todo-title', head));
+      var wrap = el('div', 'alt-list'), shown = altOpen[p.id] ? alts.list : alts.list.slice(0, 6);
+      shown.forEach(function(o){
+        var row = el('div', 'alt'), left = el('div');
+        var nm = el('div', 'alt-name', o.r.c + ' · ' + o.r.n); if (o.gi) nm.appendChild(el('span', 'badge-gi', 'GI'));
+        left.appendChild(nm);
+        var pay = o.noAdv ? fmt(cents(o.monthly)) + '/mo as earned' : 'advance about ' + fmt(o.adv) + ' (' + (o.r.a || 1) + ' mo)';
+        left.appendChild(el('div', 'alt-sub', [o.r.s || 'USA', rateShown(o.r) + ' ' + (o.r.p || ''), pay + ' at ' + fmt(p.premium) + '/mo'].join(' · ')));
+        var b = el('button', 'btn small primary', 'Write this one'); b.type = 'button';
+        b.onclick = function(){ startRewrite(p, o.r.id); };
+        row.appendChild(left); row.appendChild(b); wrap.appendChild(row);
+      });
+      if (!alts.list.length) wrap.appendChild(el('div', 'hint', 'No other products in this category on the sheet' + (alts.state ? ' for ' + alts.state : '') + '.'));
+      card.appendChild(wrap);
+      var acts = el('div', 'acts');
+      if (alts.list.length > 6) { var more = el('button', 'btn small link', altOpen[p.id] ? 'Show fewer' : 'Show all ' + alts.list.length); more.type = 'button'; more.onclick = function(){ altOpen[p.id] = !altOpen[p.id]; renderDeclined(); }; acts.appendChild(more); }
+      var any = el('button', 'btn small', 'Write a different product'); any.type = 'button'; any.onclick = function(){ startRewrite(p, null); }; acts.appendChild(any);
+      var back = el('button', 'btn small link', 'Back to submitted'); back.type = 'button';
+      back.onclick = function(){ back.disabled = true; setPolicy(p.id, { status: 'submitted', declinedDate: '', declineReason: '' }).catch(failMsg); };
+      acts.appendChild(back);
+      card.appendChild(acts);
+      body.appendChild(card);
+    });
+  }
+
   // ---- Clients tab ----
   function statusPill(p){
     if (p.status === 'cancelled') return el('span', 'status cancelled', 'Cancelled');
+    if (p.status === 'declined') return el('span', 'status declined', 'Declined');
     if (p.status === 'submitted') return el('span', 'status submitted', 'Submitted');
     if (isAsEarned(p)) return el('span', 'status paid', 'Issued · as earned');
     if (p.advancePaidDate) return el('span', 'status paid', 'Advance paid');
@@ -984,6 +1105,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     if (p.issuedDate) add('Issued', niceDate(p.issuedDate));
     if (p.advancePaidDate) add('Advance paid', niceDate(p.advancePaidDate) + ' · ' + fmt(p.advancePaidAmount));
     if (p.status === 'cancelled') add('Cancelled', niceDate(p.cancelDate));
+    if (p.status === 'declined') { add('Declined', niceDate(p.declinedDate)); if (p.declineReason) add('Reason', p.declineReason); }
     add('Renews', niceDate(renewalOf(p)));
     add('Residual', renewalText(p.renewals || []));
     box.appendChild(facts);
@@ -991,6 +1113,11 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     var btn = function(text, cls, fn){ var b = el('button', 'btn small ' + (cls || ''), text); b.type = 'button'; b.onclick = fn; acts.appendChild(b); return b; };
     if (p.status === 'submitted') {
       issueControl(p, acts);
+      declineControl(p, acts);
+    }
+    if (p.status === 'declined') {
+      btn('Back to submitted', 'link', function(){ setPolicy(p.id, { status: 'submitted', declinedDate: '', declineReason: '' }).catch(failMsg); });
+      btn('See other options', 'link', function(){ showTab('declined'); });
     }
     if (p.status === 'issued' && !p.advancePaidDate) {
       var d2 = dateInput(todayYmd()), amt = el('input', 'amt'); amt.type = 'number'; amt.step = 'any'; amt.min = '0'; amt.value = cents(res.commission).toFixed(2); amt.setAttribute('aria-label', 'Amount paid');
@@ -999,12 +1126,12 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     }
     if (p.advancePaidDate && !isAsEarned(p)) btn('Undo paid', 'link', function(){ setPolicy(p.id, { advancePaidDate: '', advancePaidAmount: null }).catch(failMsg); });
     if (p.status === 'issued') btn('Back to submitted', 'link', function(){ setPolicy(p.id, { status: 'submitted', issuedDate: '' }).catch(failMsg); });
-    if (p.status !== 'cancelled') {
+    if (p.status !== 'cancelled' && p.status !== 'declined') {
       var dc = dateInput(todayYmd()); dc.setAttribute('aria-label', 'First missed premium');
       var cwrap = el('span', 'acts'); cwrap.appendChild(el('span', 'hint', 'Missed premium on')); cwrap.appendChild(dc);
       acts.appendChild(cwrap);
       btn('Cancelled', 'link danger', function(){ setPolicy(p.id, { status: 'cancelled', cancelDate: dc.value || todayYmd() }).catch(failMsg); });
-    } else {
+    } else if (p.status === 'cancelled') {
       btn('Reinstate', 'link', function(){ setPolicy(p.id, { status: p.issuedDate ? 'issued' : 'submitted', cancelDate: '' }).catch(failMsg); });
     }
     btn('Edit', 'link', function(){ openEditor = openEditor === p.id ? null : p.id; renderClients(); });
@@ -1032,7 +1159,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     } else { mos.disabled = true; }
     var pol = field('Policy #', 'text', p.policyNumber || '');
     var sale = field('Sale date', 'date', p.saleDate);
-    var iss = p.status !== 'submitted' ? field('Issue date', 'date', p.issuedDate || '') : null;
+    var iss = p.status !== 'submitted' && p.status !== 'declined' ? field('Issue date', 'date', p.issuedDate || '') : null;
     var eff = field('Effective date', 'date', p.effDate || '');
     var ren = field('Renewal date', 'date', p.renewalDate || '');
     var save = el('button', 'btn small primary', 'Save changes'); save.type = 'button';
@@ -1428,7 +1555,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   })();
 
   // ---- Tabs ----
-  var TABS = ['expect', 'resid', 'earned', 'clients', 'add'];
+  var TABS = ['expect', 'resid', 'earned', 'declined', 'clients', 'add'];
   function showTab(name){
     if (TABS.indexOf(name) < 0) name = 'expect';
     TABS.forEach(function(t){ $('page-' + t).hidden = t !== name; $('tab-' + t).setAttribute('aria-selected', t === name ? 'true' : 'false'); });
@@ -1465,7 +1592,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     $('iav-now').textContent = fmt(cents((months[nowIdx] || { av:0 }).av));
     $('iav-pending').textContent = pendN ? 'Not counted yet: ' + pendN + (pendN === 1 ? ' policy' : ' policies') + ' still Submitted, ' + fmt(cents(pendAV)) + ' AV.' : '';
   }
-  function renderAll(){ renderIssuedAV(); renderExpected(); renderResiduals(); renderAsEarned(); renderClients(); renderDeleted(); renderExistingOptions(); savedStatus(); dailyBackup(); }
+  function renderAll(){ renderIssuedAV(); renderExpected(); renderResiduals(); renderAsEarned(); renderDeclined(); renderClients(); renderDeleted(); renderExistingOptions(); savedStatus(); dailyBackup(); }
   var start = 'expect';
   try { var st = localStorage.getItem('payTab'); if (TABS.indexOf(st) >= 0) start = st; } catch(e){}
   showTab(start);
