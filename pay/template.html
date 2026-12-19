@@ -528,8 +528,10 @@ var RATES = /*RATES*/;
         var card = todoCard(p, [isAsEarned(p) ? ['Once issued, pays', fmt(cents(res.monthly)) + '/mo · ' + aeType(p).toLowerCase() + ', no advance'] : ['Advance once issued', fmt(res.commission)], ['AV', fmt(res.av)], ['Sold', niceDate(p.saleDate)],
           ['Effective', niceDate(effOf(p)), overdue ? el('span', 'status overdue', 'Not issued · ' + days + ' days') : null]]);
         if (overdue) card.classList.add('overdue');
+        var warnSib = siblingWarning(p); if (warnSib) card.insertBefore(warnSib, card.children[1] || null);
         var form = el('div', 'todo-form'); issueControl(p, form); card.appendChild(form);
         declineControl(p, card);
+        cancelControl(p, card);
         (overdue ? overdueCards : waitCards).push(card);
         return;
       }
@@ -700,6 +702,30 @@ var RATES = /*RATES*/;
     $('ae-now').textContent = fmt(cents((months[nowIdx] || { amt:0 }).amt));
   }
 
+  // ---- Client cancelled ----
+  // Cancelling keeps every field; it sets status and the first missed premium.
+  function cancelControl(p, parent, label){
+    var open = el('button', 'btn small link danger', label || 'Client cancelled…'); open.type = 'button';
+    var box = el('div', 'decline-box'); box.hidden = true;
+    var ld = el('label', null, 'First missed premium'), d = dateInput(todayYmd()); d.setAttribute('aria-label', 'First missed premium'); ld.appendChild(d);
+    var go = el('button', 'btn small primary', 'Move to cancelled'); go.type = 'button';
+    var no = el('button', 'btn small link', 'Never mind'); no.type = 'button';
+    open.onclick = function(){ box.hidden = false; open.hidden = true; };
+    no.onclick = function(){ box.hidden = true; open.hidden = false; };
+    go.onclick = function(){ go.disabled = true; setPolicy(p.id, { status: 'cancelled', cancelDate: d.value || todayYmd() }).catch(failMsg); };
+    box.appendChild(ld); box.appendChild(go); box.appendChild(no);
+    var wrap = el('div'); wrap.appendChild(open); wrap.appendChild(box); parent.appendChild(wrap);
+  }
+  // A still-active policy whose client already cancelled another one gets a red note.
+  function cancelledSiblings(p){
+    return policies.filter(function(x){ return x.clientId === p.clientId && x.id !== p.id && x.status === 'cancelled'; });
+  }
+  function siblingWarning(p){
+    var sib = cancelledSiblings(p);
+    if (!sib.length || p.status === 'cancelled' || p.status === 'declined') return null;
+    return el('div', 'msg err', 'This client cancelled ' + sib.map(function(x){ return x.carrier + ' ' + x.product + ' (' + niceDate(x.cancelDate) + ')'; }).join(', ') + '. Did they cancel this one too?');
+  }
+
   // ---- Declined ----
   // Moving a policy to Declined keeps every field; it only sets status, the date and an optional reason.
   function declineControl(p, parent){
@@ -820,7 +846,13 @@ var RATES = /*RATES*/;
       tr.appendChild(el('td', null, isAsEarned(p) ? 'None (as earned)' : p.advancePaidDate ? 'Paid ' + fmt(p.advancePaidAmount) : 'Not paid'));
       var act = el('td'), b = el('button', 'btn small', 'Reinstate'); b.type = 'button';
       b.onclick = function(){ b.disabled = true; setPolicy(p.id, { status: p.issuedDate ? 'issued' : 'submitted', cancelDate: '' }).catch(failMsg); };
-      act.appendChild(b); tr.appendChild(act);
+      act.appendChild(b);
+      var others = policies.filter(function(x){ return x.clientId === p.clientId && x.id !== p.id && (x.status === 'submitted' || x.status === 'issued'); });
+      others.forEach(function(x){
+        var note = el('div', 'msg err', 'Still active: ' + x.carrier + ' ' + x.product + ' (' + x.status + ')');
+        act.appendChild(note); cancelControl(x, act, 'Cancel it too…');
+      });
+      tr.appendChild(act);
       body.appendChild(tr);
     });
     $('cx-lost').textContent = fmt(cents(lost));
@@ -858,6 +890,7 @@ var RATES = /*RATES*/;
     add('Renews', niceDate(renewalOf(p)));
     add('Residual', renewalText(p.renewals || []));
     box.appendChild(facts);
+    var warnSib = siblingWarning(p); if (warnSib) box.appendChild(warnSib);
     var acts = el('div', 'acts');
     var btn = function(text, cls, fn){ var b = el('button', 'btn small ' + (cls || ''), text); b.type = 'button'; b.onclick = fn; acts.appendChild(b); return b; };
     if (p.status === 'submitted') {
