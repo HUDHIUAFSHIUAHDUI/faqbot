@@ -174,9 +174,9 @@ header h1{overflow-wrap:anywhere}
     </section>
     <section class="panel">
       <h2>As-earned income by month</h2>
-      <p class="hint">As-earned pay for the premiums paid each month, for the next 24 months; "On that month's checks" is the cash that lands that month (weekly checks don't line up with months). Submitted policies are not counted until you mark them issued.</p>
+      <p class="hint">As-earned pay for the premiums paid each month, for the next 24 months; "On that month's checks" is the cash that lands that month (weekly checks don't line up with months). "Waiting to be issued" is what your submitted Flat, PMPM and as-earned policies will pay each month once issued, starting from their effective date; it is not counted in your totals or the Residuals tab until you mark them issued, then it moves there automatically.</p>
       <div class="tablewrap"><table>
-        <thead><tr><th>Month</th><th class="r">As earned</th><th class="r">Policies paying</th><th class="r">On that month’s checks</th></tr></thead>
+        <thead><tr><th>Month</th><th class="r">As earned (issued)</th><th class="r">Policies paying</th><th class="r">On that month’s checks</th><th class="r">Waiting to be issued</th><th class="r">Total once they issue</th></tr></thead>
         <tbody id="aemonth-body"></tbody>
       </table></div>
       <p class="empty" id="aemonth-empty">No as-earned pay in the next 24 months yet.</p>
@@ -670,6 +670,11 @@ var RATES = /*RATES*/;
       var preview = p.status === 'submitted';
       var ev = polEvents(preview ? Object.assign({}, p, { status: 'issued' }) : p, horizon).filter(function(e){ return e.kind === 'ae'; });
       if (!preview) ev.forEach(function(e){ addToMonths(months, e, p.id); });
+      // submitted: what it will pay each month once issued (kept in its own columns, not in your totals)
+      else ev.forEach(function(e){
+        var i = monthIndex(e.earned || e.date), m = months[i] || (months[i] = { amt:0, pols:{}, cash:0 });
+        m.pend = (m.pend || 0) + e.amt; m.pendPols = m.pendPols || {}; m.pendPols[p.id] = true;
+      });
       if (p.status === 'cancelled') return; // listed on the Cancelled tab
       rows++;
       var r1 = p.rateType === '$' ? '$' + Number(p.rate).toFixed(2) + (pm ? ' per member' : '') + '/mo' : cents(p.rate * 100) + '%';
@@ -697,6 +702,11 @@ var RATES = /*RATES*/;
       var tr = el('tr'); if (k === nowIdx) tr.className = 'now';
       tr.appendChild(el('td', null, monthName(k)));
       monthCells(tr, months[k]);
+      var m = months[k], pn = m.pend || 0;
+      var pc = el('td', 'r num' + (pn ? '' : ' zero'), fmt(cents(pn)));
+      if (pn) pc.appendChild(el('div', 'sub', Object.keys(m.pendPols).length + ' waiting'));
+      tr.appendChild(pc);
+      tr.appendChild(el('td', 'r num', fmt(cents(m.amt + pn))));
       mb.appendChild(tr);
     });
     $('ae-now').textContent = fmt(cents((months[nowIdx] || { amt:0 }).amt));
