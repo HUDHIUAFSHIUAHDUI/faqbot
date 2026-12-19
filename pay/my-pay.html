@@ -176,6 +176,7 @@ header h1{overflow-wrap:anywhere}
     <button type="button" role="tab" id="tab-resid" aria-selected="false" aria-controls="page-resid">Residuals</button>
     <button type="button" role="tab" id="tab-earned" aria-selected="false" aria-controls="page-earned">As earned</button>
     <button type="button" role="tab" id="tab-declined" aria-selected="false" aria-controls="page-declined">Declined</button>
+    <button type="button" role="tab" id="tab-cancelled" aria-selected="false" aria-controls="page-cancelled">Cancelled</button>
     <button type="button" role="tab" id="tab-clients" aria-selected="false" aria-controls="page-clients">Clients</button>
     <button type="button" role="tab" id="tab-add" aria-selected="false" aria-controls="page-add">Add policy</button>
   </div>
@@ -235,7 +236,7 @@ header h1{overflow-wrap:anywhere}
   <section class="page" id="page-resid" role="tabpanel" aria-labelledby="tab-resid" hidden>
     <section class="panel">
       <h2>Residuals by policy</h2>
-      <p class="hint">Policies paid with an advance. (Flat, PMPM and as-earned policies are on the As earned tab.) Residuals start right after the advance, at the sheet's 2nd rate: with a 9-month advance, premium 10 is your first residual (6-month advance: premium 7). They keep paying for the years the sheet lists, as long as the client keeps paying. No 2nd rate on the sheet means the advance is all you get. Each residual is on the check for the week that premium is paid.</p>
+      <p class="hint">Every issued policy that pays you monthly. Flat, PMPM and as-earned policies pay from the first premium (they also have their own As earned tab). Advance policies: residuals start right after the advance, at the sheet's 2nd rate: with a 9-month advance, premium 10 is your first residual (6-month advance: premium 7). They keep paying for the years the sheet lists, as long as the client keeps paying. No 2nd rate on the sheet means the advance is all you get. Each residual is on the check for the week that premium is paid.</p>
       <div class="tablewrap"><table>
         <thead><tr><th>Client · policy</th><th>Residual rate (sheet)</th><th class="r">Per month</th><th>Residuals start</th><th>Status</th></tr></thead>
         <tbody id="resid-body"></tbody>
@@ -244,9 +245,9 @@ header h1{overflow-wrap:anywhere}
     </section>
     <section class="panel">
       <h2>Residual income by month</h2>
-      <p class="hint">Residuals for the premiums paid each month, for the next 24 months. "On that month's checks" is the cash that lands that month: each week has its own check two weeks later, so a premium paid late in a month is on next month's check, and some months get two checks for a policy and the next month none. Over time the two columns add up to the same.</p>
+      <p class="hint">Residuals for the premiums paid each month, for the next 24 months, including Flat, PMPM and as-earned pay (shown in its own column too). A cancelled policy adds nothing from its cancel date on. "On that month's checks" is the cash that lands that month: each week has its own check two weeks later, so a premium paid late in a month is on next month's check, and some months get two checks for a policy and the next month none. Over time the two columns add up to the same.</p>
       <div class="tablewrap"><table>
-        <thead><tr><th>Month</th><th class="r">Residuals</th><th class="r">Policies paying</th><th class="r">On that month’s checks</th></tr></thead>
+        <thead><tr><th>Month</th><th class="r">Residuals</th><th class="r">Incl. flat / as earned</th><th class="r">Policies paying</th><th class="r">On that month’s checks</th></tr></thead>
         <tbody id="resmonth-body"></tbody>
       </table></div>
       <p class="empty" id="resmonth-empty">No residuals in the next 24 months yet.</p>
@@ -285,6 +286,22 @@ header h1{overflow-wrap:anywhere}
       <p class="hint">Policies a carrier turned down. Under each one are other products from your commission sheet in the same category, available in the client's state: no-health-question (GI / guaranteed) products first, then the biggest advance at the same premium. Tap <b>Write this one</b> to open Add policy with the client, product and premium filled in. Nothing here is counted in your pay.</p>
       <div class="todo" id="declined-body"></div>
       <p class="empty" id="declined-empty">No declined policies. When a carrier declines one, tap <b>Declined</b> on it under Waiting to be issued or on the Clients tab.</p>
+    </section>
+  </section>
+
+  <!-- CANCELLED -->
+  <section class="page" id="page-cancelled" role="tabpanel" aria-labelledby="tab-cancelled" hidden>
+    <section class="panel">
+      <div class="page-head">
+        <h2>Cancelled</h2>
+        <span class="hint">Residual lost: <b class="num" id="cx-lost" style="color:var(--danger);font-size:15px">$0.00</b>/mo</span>
+      </div>
+      <p class="hint">Policies a client cancelled. They move here as soon as you mark them Cancelled (Clients tab), and they add no residual from the cancel date on. Money they paid before that date still counts in your monthly totals. If the advance was not fully paid back yet, the rest shows as a charge-back. Tap Reinstate if the client comes back.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Client · policy</th><th>Cancelled (first missed premium)</th><th class="r">Residual it was paying</th><th class="r">Charge-back</th><th>Advance</th><th></th></tr></thead>
+        <tbody id="cx-body"></tbody>
+      </table></div>
+      <p class="empty" id="cx-empty">No cancelled policies.</p>
     </section>
   </section>
 
@@ -864,8 +881,8 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     var nowIdx = monthIndex(today), resNow = 0, aeNow = 0;
     Object.keys(checks).forEach(function(d){ if (monthIndex(d) === nowIdx) { resNow += checks[d].res; aeNow += checks[d].ae; } });
     $('x-aemo').textContent = fmt(cents(aeNow)); $('x-aemo-sub').textContent = 'On this month’s checks · Flat, PMPM, as earned';
-    $('x-resmo').textContent = fmt(cents(resNow));
-    $('x-resmo-sub').textContent = 'Residuals on this month’s checks';
+    $('x-resmo').textContent = fmt(cents(resNow + aeNow));
+    $('x-resmo-sub').textContent = 'On this month’s checks' + (aeNow ? ' · incl. ' + fmt(cents(aeNow)) + ' flat / as earned' : '');
   }
 
   // ---- Residuals tab ----
@@ -877,29 +894,34 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     var body = $('resid-body'); body.textContent = '';
     var months = {}, rows = 0;
     policies.slice().sort(function(a,b){ return polTitle(a).localeCompare(polTitle(b)); }).forEach(function(p){
-      if (p.status === 'submitted' || p.status === 'declined' || isAsEarned(p)) return;
+      // Flat, PMPM and as-earned pay counts as residual income too. Cancelled policies stop at their cancel date.
+      if (p.status === 'submitted' || p.status === 'declined') return;
       var segs = p.renewals || [];
-      var ev = polEvents(p, horizon).filter(function(e){ return e.kind === 'res'; });
+      var ev = polEvents(p, horizon).filter(function(e){ return e.kind === 'res' || e.kind === 'ae'; });
       ev.forEach(function(e){ addToMonths(months, e, p.id); });
+      if (p.status === 'cancelled') return; // listed on the Cancelled tab; what it paid before cancelling still counts above
       rows++;
       var tr = el('tr');
       tr.appendChild(el('td', null, polTitle(p)));
       var calc = polCalc(p);
       var pm = /PMPM/i.test(p.payYears || ''), fl = isFlat(p.payYears);
       var r1 = p.rateType === '$' ? '$' + Number(p.rate).toFixed(2) + '/mo' : cents(p.rate * 100) + '%';
-      var rateTxt = pm ? '$' + Number(p.rate).toFixed(2) + ' PMPM, every month while active'
+      var rateTxt = pm ? 'PMPM: $' + Number(p.rate).toFixed(2) + ' per member every month while active'
+        : isAsEarned(p) && !fl ? 'As earned: ' + r1 + ' year 1, then ' + (segs.length ? renewalText(segs) : 'nothing (no 2nd rate on the sheet)') + ' · no advance'
         : !calc.monthly ? 'One-time: no residual'
         : fl ? 'Flat: ' + r1 + ' every month' + (segs.length ? ' in year 1, then ' + renewalText(segs) : ' while active') + ' · no advance'
         : segs.length ? renewalText(segs) + ' · starts after the ' + calc.advanceMonths + '-mo advance'
         : 'Advance only: no 2nd rate on the sheet';
       tr.appendChild(el('td', null, rateTxt));
-      var first = ev[0];
-      var amtTd = el('td', 'r num', first ? fmt(first.amt) : fmt(0));
-      var change = ev.filter(function(e){ return cents(e.amt) !== cents(first.amt); })[0];
-      if (change) { amtTd.appendChild(el('div', 'sub', fmt(change.amt) + ' from yr ' + change.year)); }
+      var first = ev[0], gone = p.status === 'cancelled';
+      var amtTd = el('td', 'r num', !gone && first ? fmt(first.amt) : fmt(0));
+      var change = first && ev.filter(function(e){ return cents(e.amt) !== cents(first.amt); })[0];
+      if (gone) { if (first) amtTd.appendChild(el('div', 'sub', 'was ' + fmt(first.amt) + '/mo')); }
+      else if (change) { amtTd.appendChild(el('div', 'sub', fmt(change.amt) + ' from yr ' + change.year)); }
       tr.appendChild(amtTd);
-      var startTxt;
-      if (first) startTxt = 'Tue ' + niceDate(first.date) + (first.premiumNo ? ' (premium ' + first.premiumNo + (calc.advanceMonths ? ', right after the advance)' : ', no advance)') : ' (renews ' + niceDate(renewalOf(p)) + ')');
+      var startTxt, last = ev[ev.length - 1];
+      if (gone) startTxt = 'Cancelled ' + niceDate(p.cancelDate) + ': no residuals from then on' + (last ? ' (last check Tue ' + niceDate(last.date) + ')' : '');
+      else if (first) startTxt = 'Tue ' + niceDate(first.date) + (first.premiumNo ? ' (premium ' + first.premiumNo + (calc.advanceMonths ? ', right after the advance)' : ', no advance)') : ' (renews ' + niceDate(renewalOf(p)) + ')');
       else if (p.status === 'cancelled') startTxt = 'Cancelled before residuals';
       else startTxt = !calc.monthly ? 'No residual (one-time)' : (segs.length || pm) ? 'After ' + niceDate(horizon) : 'None: advance only';
       tr.appendChild(el('td', null, startTxt));
@@ -913,7 +935,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     keys.forEach(function(k){
       var tr = el('tr'); if (k === monthIndex(today)) tr.className = 'now';
       tr.appendChild(el('td', null, monthName(k)));
-      monthCells(tr, months[k]);
+      monthCells(tr, months[k], true);
       mb.appendChild(tr);
     });
   }
@@ -923,11 +945,12 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   // one month can hold two of a policy's checks and the next none); the cash on that month's checks is shown too.
   function addToMonths(months, e, id){
     var mk = function(i){ return months[i] || (months[i] = { amt:0, pols:{}, cash:0 }); };
-    var m = mk(monthIndex(e.earned || e.date)); m.amt += e.amt; m.pols[id] = true;
+    var m = mk(monthIndex(e.earned || e.date)); m.amt += e.amt; m.pols[id] = true; if (e.kind === 'ae') m.ae = (m.ae || 0) + e.amt;
     mk(monthIndex(e.date)).cash += e.amt;
   }
-  function monthCells(tr, m){
+  function monthCells(tr, m, withAe){
     tr.appendChild(el('td', 'r num', fmt(cents(m.amt))));
+    if (withAe) tr.appendChild(el('td', 'r num' + (m.ae ? '' : ' zero'), fmt(cents(m.ae || 0))));
     tr.appendChild(el('td', 'r num', String(Object.keys(m.pols).length)));
     var c = el('td', 'r num' + (cents(m.cash) !== cents(m.amt) ? '' : ' zero'), fmt(cents(m.cash)));
     if (cents(m.cash) !== cents(m.amt)) c.title = 'Differs because weekly checks do not line up with months.';
@@ -942,12 +965,13 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     var body = $('ae-body'); body.textContent = '';
     var months = {}, rows = 0;
     policies.filter(function(p){ return isAsEarned(p) && p.status !== 'declined'; }).sort(function(a,b){ return polTitle(a).localeCompare(polTitle(b)); }).forEach(function(p){
-      rows++;
       var calc = polCalc(p), segs = p.renewals || [], pm = isPMPM(p.payYears), fl = isFlat(p.payYears);
       // a submitted policy is shown as if issued today, so you can see what it will pay (not counted by month)
       var preview = p.status === 'submitted';
       var ev = polEvents(preview ? Object.assign({}, p, { status: 'issued' }) : p, horizon).filter(function(e){ return e.kind === 'ae'; });
       if (!preview) ev.forEach(function(e){ addToMonths(months, e, p.id); });
+      if (p.status === 'cancelled') return; // listed on the Cancelled tab
+      rows++;
       var r1 = p.rateType === '$' ? '$' + Number(p.rate).toFixed(2) + (pm ? ' per member' : '') + '/mo' : cents(p.rate * 100) + '%';
       var pays = pm || (fl && !segs.length) ? r1 + ' every month while active'
         : r1 + ' year 1, then ' + (segs.length ? renewalText(segs) : 'nothing (no 2nd rate on the sheet)');
@@ -1075,6 +1099,33 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
       card.appendChild(acts);
       body.appendChild(card);
     });
+  }
+
+  // ---- Cancelled tab ----
+  function renderCancelled(){
+    var body = $('cx-body'); body.textContent = '';
+    var horizon = ymd(new Date(new Date().getFullYear() + 3, 11, 31)), lost = 0;
+    var list = policies.filter(function(p){ return p.status === 'cancelled'; })
+      .sort(function(a, b){ return (b.cancelDate || '') < (a.cancelDate || '') ? -1 : 1; });
+    $('cx-empty').hidden = list.length > 0;
+    $('tab-cancelled').textContent = 'Cancelled' + (list.length ? ' (' + list.length + ')' : '');
+    list.forEach(function(p){
+      // what it would be paying now if still active: the same policy without the cancellation
+      var live = polEvents(Object.assign({}, p, { status: 'issued', cancelDate: '' }), horizon).filter(function(e){ return (e.kind === 'res' || e.kind === 'ae') && (e.earned || e.date) >= (p.cancelDate || ''); });
+      var was = live.length ? live[0].amt : 0; lost += was;
+      var cb = polEvents(p, horizon).filter(function(e){ return e.kind === 'cb'; }).reduce(function(t, e){ return t + e.amt; }, 0);
+      var tr = el('tr');
+      tr.appendChild(el('td', null, polTitle(p)));
+      tr.appendChild(el('td', null, niceDate(p.cancelDate)));
+      tr.appendChild(el('td', 'r num', was ? fmt(cents(was)) + '/mo' : '—'));
+      tr.appendChild(el('td', 'r num' + (cb ? '' : ' zero'), fmt(cents(cb))));
+      tr.appendChild(el('td', null, isAsEarned(p) ? 'None (as earned)' : p.advancePaidDate ? 'Paid ' + fmt(p.advancePaidAmount) : 'Not paid'));
+      var act = el('td'), b = el('button', 'btn small', 'Reinstate'); b.type = 'button';
+      b.onclick = function(){ b.disabled = true; setPolicy(p.id, { status: p.issuedDate ? 'issued' : 'submitted', cancelDate: '' }).catch(failMsg); };
+      act.appendChild(b); tr.appendChild(act);
+      body.appendChild(tr);
+    });
+    $('cx-lost').textContent = fmt(cents(lost));
   }
 
   // ---- Clients tab ----
@@ -1555,7 +1606,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
   })();
 
   // ---- Tabs ----
-  var TABS = ['expect', 'resid', 'earned', 'declined', 'clients', 'add'];
+  var TABS = ['expect', 'resid', 'earned', 'declined', 'cancelled', 'clients', 'add'];
   function showTab(name){
     if (TABS.indexOf(name) < 0) name = 'expect';
     TABS.forEach(function(t){ $('page-' + t).hidden = t !== name; $('tab-' + t).setAttribute('aria-selected', t === name ? 'true' : 'false'); });
@@ -1592,7 +1643,7 @@ var RATES = [{"c":"Aetna","g":"Medicare Advantage","n":"New Enroll Medicare Adva
     $('iav-now').textContent = fmt(cents((months[nowIdx] || { av:0 }).av));
     $('iav-pending').textContent = pendN ? 'Not counted yet: ' + pendN + (pendN === 1 ? ' policy' : ' policies') + ' still Submitted, ' + fmt(cents(pendAV)) + ' AV.' : '';
   }
-  function renderAll(){ renderIssuedAV(); renderExpected(); renderResiduals(); renderAsEarned(); renderDeclined(); renderClients(); renderDeleted(); renderExistingOptions(); savedStatus(); dailyBackup(); }
+  function renderAll(){ renderIssuedAV(); renderExpected(); renderResiduals(); renderAsEarned(); renderDeclined(); renderCancelled(); renderClients(); renderDeleted(); renderExistingOptions(); savedStatus(); dailyBackup(); }
   var start = 'expect';
   try { var st = localStorage.getItem('payTab'); if (TABS.indexOf(st) >= 0) start = st; } catch(e){}
   showTab(start);
